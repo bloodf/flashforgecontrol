@@ -42,7 +42,9 @@ try {
   assert.ok(!('serial' in save) && !('code' in save));
   assert.equal(await page.getByText('PETG').count(), 1);
   await page.getByRole('button', {name: 'Read project filaments'}).click();
-  await page.getByText('Same material and RGB · #5').waitFor();
+  await page.getByText('Same material and RGB · A5').waitFor();
+  // Z-Mod's physical IFS positions keep their own numbers, gaps included.
+  assert.deepEqual(await page.locator('.slots').first().locator('.slot-title').evaluateAll(t => t.map(e => e.textContent.replace(/\s+/g, ' ').trim())), ['Position A1', 'Position A2', 'Position A5']);
   await page.getByText('· In use', {exact: true}).waitFor();
   assert.equal(await page.getByRole('button', {name: /Load files|Pause|Resume|Stop|Camera|Snapshot|chamber light/i}).count(), 0);
   await page.getByRole('button', {name: 'Edit printer'}).click();

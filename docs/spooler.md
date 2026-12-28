@@ -15,11 +15,22 @@ Set the spool's **Location** in Spoolman to exactly `<printer name> A<n>`:
 - `<printer name>` is the name you gave the printer in Flashforge Control. Letter case and repeated spaces are ignored.
 - `<n>` is the physical slot number the printer reports, from 1 to 16. The AD5X IFS and Creator 5 stations use 1–4. Z-Mod reports up to 16. Numbers are never shifted or renumbered: `A1` is slot 1. `A0`, `A01` and `A17` match nothing.
 
-Example: a printer named `Bench` with spool 7 at `Bench A2` shows `Spool #7`, `Matte Red` and `640 g` beside slot 2.
+Example: a printer named `Bench` with spool 7 at `Bench A2` shows `Spool #7`, `Matte Red` and `640 g` beside slot 2. The Materials card labels AD5X IFS and Z-Mod slots with the same letter (`A1`, `A2`…), so `A2` is the position and `#7` is the Spoolman spool ID. The Creator 5 material station keeps its slot numbers (`#1`–`#4`).
 
 **The printer name must be unique in Spoolman.** Spooler uses the same `<name> A<n>` form for Bambu trays. If a Bambu printer, another plugin's printer or another Flashforge printer uses the same name, a spool could appear on the wrong machine. Flashforge Control refuses names it can see are shared: its own saved printers and the printers that U1 Control, Kobra Control or other companions publish. It cannot see the printers saved only in Spooler, so you have to keep those names different.
 
 Flashforge Control never writes a location, never links a spool and never books filament use. Change locations in Spoolman or in Spooler.
+
+### With Spooler's Assign spool
+
+Spooler v0.48.4 can write the location from its own Flashforge card. It needs Spoolman as Spooler's source and Spooler's own **Live Link** to this printer. That link is Spooler's connection over the Flashforge LAN API, separate from Flashforge Control's, and it does not use Moonraker.
+
+1. In Spooler's **Printer** tab (**Impressora**), choose **Add printer** (**Adicionar impressora**). Rename the card with its pencil button to exactly this printer's name in Flashforge Control, at most 40 characters. Spooler writes the card name, so a different name gives a location Flashforge Control does not read. Renaming the card later does not move existing links.
+2. Open **Live Link**, set **Printer type** (**Tipo de impressora**) to `Flashforge`, fill **IP address**, **Serial number** and **Check code**, then **Save** (**Salvar**). Spooler's help says the check code is shown with the printer's LAN-only mode on. Keep the Printer tab open until the card shows the live IFS slots. Without this link, Spooler refuses the assignment.
+3. On a slot, choose **Assign spool** (**Atribuir bobina**) and pick the spool. Spooler stores `<card name> A<n>` and removes that location from the spool that had it before. **Change spool** (**Trocar bobina**) swaps it.
+4. To undo, choose **Unassign** (**Desvincular**) on the slot and confirm **Unassign this spool?** (**Desvincular esta bobina?**). The spool's location becomes empty.
+
+Flashforge Control shows the change on its next refresh after Spooler reads Spoolman again. Typing the location by hand in Spoolman, or with Spooler's **Move** (**Mover**), still works the same way.
 
 ## When no spool is shown
 

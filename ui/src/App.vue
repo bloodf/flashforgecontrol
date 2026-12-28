@@ -409,8 +409,16 @@ function filamentMatch(slot) {
   const matches = slots.filter(s => s.present === true && s.material.trim().toUpperCase() === material &&
     s.color.toUpperCase() === slot.color.toUpperCase());
   if (!matches.length) return t.value.noFilamentMatch;
-  return t.value.sameFilament + " · " + matches.map(s => "#" + s.id).join(", ");
+  return t.value.sameFilament + " · " + matches.map(s => slotLabel(s.id)).join(", ");
 }
+// IFS positions use their Spoolman location letter (A1 to A16): AD5X station readings, and Z-Mod's physical slots.
+// The Creator 5 material station and a single legacy slot keep "#n".
+const ifs = computed(() => {
+  const s = status.value;
+  if (selected.value?.kind === "moonraker") return !!s?.station_count;
+  return !!s?.station_stage && (s.model || "").trim().toLowerCase().replace(/^flashforge /, "") === "ad5x";
+});
+function slotLabel(id) { return (ifs.value ? "A" : "#") + id; }
 const spoolPanel = computed(() => {
   const panel = status.value?.spools;
   const family = selected.value?.kind === "moonraker" ? "flashforge-moonraker" : "flashforge-lan";
@@ -1002,7 +1010,7 @@ onUnmounted(() => {
                 <i
                   :style="{ backgroundColor: slot.color || 'transparent' }"
                 ></i>
-                #{{ slot.id }}
+                <span><span class="sr-only">{{ t.position + " " }}</span>{{ slotLabel(slot.id) }}</span>
               </div>
               <strong>{{ slot.present === false ? t.emptySlot : slot.material || t.noData }}</strong><small
                 v-if="slot.active"
