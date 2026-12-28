@@ -163,6 +163,31 @@ await page.addInitScript(() => {
     },
   };
 });
+// Colour swatches keep the printer's fill, size and centring, and their ring reaches WCAG 1.4.11 (3:1) on the card.
+async function checkSwatches(fills) {
+  const swatches = await page.locator(".slot-title i").evaluateAll((items) => items.map((i) => {
+    const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+    let card = [0, 0, 0, 0];
+    for (let el = i.parentElement; el && card[3] < 1; el = el.parentElement) {
+      const [r, g, b, a = 1] = rgb(getComputedStyle(el).backgroundColor);
+      card = card.map((v, k) => k < 3 ? v + (1 - card[3]) * a * [r, g, b][k] : v + (1 - card[3]) * a);
+    }
+    const lum = (c) => c.slice(0, 3).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((s, v, k) => s + v * [0.2126, 0.7152, 0.0722][k], 0);
+    const s = getComputedStyle(i), box = i.getBoundingClientRect(), row = i.parentElement.getBoundingClientRect();
+    const [hi, lo] = [lum(rgb(s.borderTopColor)), lum(card.map((v, k) => k < 3 ? v / card[3] : 1))].sort((a, b) => b - a);
+    return {fill: s.backgroundColor, ring: s.borderTopColor === getComputedStyle(i.parentElement).color, width: s.borderTopWidth,
+      size: [box.width, box.height], offset: Math.abs(box.top + box.height / 2 - (row.top + row.height / 2)), left: box.left - row.left,
+      contrast: (hi + 0.05) / (lo + 0.05)};
+  }));
+  assert.deepEqual(swatches.map((s) => s.fill), fills);
+  for (const s of swatches) {
+    assert.deepEqual([s.ring, s.width, s.size], [true, "1px", [13, 13]], JSON.stringify(s));
+    assert.ok(s.offset <= 0.5 && s.left === 0 && s.contrast >= 3, JSON.stringify(s));
+  }
+}
+const swatchFills = ["rgb(255, 255, 255)", "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)",
+  "rgb(255, 0, 0)", "rgb(255, 255, 255)", "rgb(254, 255, 255)", "rgba(0, 0, 0, 0)"];
 try {
   await page.goto("http://example.test/");
   await page.getByRole("button", { name: "Adicionar impressora" }).click();
@@ -204,6 +229,11 @@ try {
     "Nenhuma correspondência exata confirmada", "Mesmo material e RGB · #1, #3",
     "Nenhuma correspondência exata confirmada", "Dados insuficientes",
   ]);
+  await checkSwatches(swatchFills);
+  const theme = await page.getByLabel("Tema").inputValue();
+  await page.getByLabel("Tema").selectOption("light");
+  await checkSwatches(swatchFills);
+  await page.getByLabel("Tema").selectOption(theme);
   await page.evaluate(() => { window.unconfirmedStation = true; window.testBridge.tick(); });
   await page.getByText("Mesmo material e RGB", {exact: false}).waitFor({state: "detached"});
   assert.equal(await matches.filter({hasText: "Dados insuficientes"}).count(), 4);
@@ -345,6 +375,7 @@ try {
     await page.evaluate(() => document.documentElement.dataset.orcaUiTheme),
     "light",
   );
+  await checkSwatches(swatchFills.slice(0, 4));
   await page.getByRole("button", { name: "Remove printer · Bench edited" }).click();
   await page
     .getByRole("dialog")
