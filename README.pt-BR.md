@@ -26,7 +26,7 @@ python3 scripts/build.py
 python3 -m unittest discover -s tests -v
 ```
 
-Instale `dist/flashforgecontrol_any.whl` a partir de um arquivo no gerenciador de plugins do OrcaSlicer e abra **Flashforge Control**. A soma de verificação fica em `dist/SHA256SUMS`. O pacote inclui a interface Vue e as licenças de terceiros. A execução usa a biblioteca padrão do Python e a API do OrcaSlicer.
+No gerenciador de plugins do OrcaSlicer, escolha **Instalar plugin local** e selecione `dist/flashforgecontrol_any.whl`. Ative o plugin e abra **Flashforge Control**. A soma de verificação fica em `dist/SHA256SUMS`. O pacote inclui a interface Vue e as licenças de terceiros. A execução usa a biblioteca padrão do Python e a API do OrcaSlicer.
 
 Os testes usam impressoras simuladas e um substituto local da interface do OrcaSlicer. Consulte o [roteiro de validação](docs/release.md).
 
@@ -48,9 +48,17 @@ Para mudar o nome, use **Editar impressora**. Deixe os campos de conexão vazios
 
 ## Aba Dispositivo
 
-O painel funciona de forma independente, com temas claro e escuro. Se o OrcaSlicer oferecer a API de agentes de impressora, um perfil com `printer_agent = flashforgecontrol` permite monitorar uma máquina salva na aba **Dispositivo**. Selecione a impressora também nessa aba. O plugin não varre a rede, altera perfis, envia arquivos nem inicia impressões. Veja a [comparação com outros plugins](docs/device.md) e os [limites por firmware](docs/compatibility.md).
+O painel funciona de forma independente, com temas claro e escuro. Se você só precisa do painel, mantenha o método de envio atual.
 
-O agente informa os slots do IFS da AD5X ou da estação de materiais da série Creator 5 para a [sincronização manual de filamentos](docs/device.md#filament-sync). Confira cada posição, cor e perfil no OrcaSlicer antes de fatiar. O fatiador pode atribuir um perfil padrão a um slot vazio ou desconhecido.
+Para usar a aba **Dispositivo** no OrcaSlicer 2.5.4, siga estas etapas.
+
+1. Em **Preferências**, abra **Desenvolvedor** e procure **Recursos Experimentais**. A opção **Usar agentes de impressora em vez de hosts de impressão** muda o envio para todas as impressoras, exceto as da Bambu Lab. Ative-a somente se quiser essa mudança.
+2. Edite uma cópia do perfil da impressora no modo avançado. Em **Informações básicas**, na seção **Avançado**, abra **Agente de Impressora** e escolha **Flashforge Control LAN**. Salve a cópia.
+3. Selecione a impressora em **Dispositivo**. Confira se o nome é o mesmo no painel do plugin e nessa aba. Para desfazer o teste, volte ao perfil original e restaure a opção anterior em **Preferências**.
+
+O plugin não varre a rede, altera perfis, envia arquivos nem inicia impressões. Veja a [comparação com outros plugins](docs/device.md) e os [limites por firmware](docs/compatibility.md).
+
+O agente informa os slots do IFS da AD5X ou da estação de materiais da série Creator 5 para a [sincronização manual de filamentos](docs/device.md#filament-sync). Ao usar **Sincronizar lista de filamentos do AMS**, confira cada posição, cor e perfil antes de fatiar. O fatiador pode atribuir um perfil padrão a um slot vazio ou desconhecido.
 
 ## Câmera
 

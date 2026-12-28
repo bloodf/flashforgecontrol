@@ -26,7 +26,7 @@ python3 scripts/build.py
 python3 -m unittest discover -s tests -v
 ```
 
-Install `dist/flashforgecontrol_any.whl` from a file in the OrcaSlicer plugin manager. Open **Flashforge Control**. The checksum is in `dist/SHA256SUMS`. The wheel includes the offline Vue page and third-party licenses. The plugin uses the Python standard library and the OrcaSlicer API at runtime.
+In the OrcaSlicer plugin manager, choose **Install local plugin** and select `dist/flashforgecontrol_any.whl`. Enable the plugin. Open **Flashforge Control**. The checksum is in `dist/SHA256SUMS`. The wheel includes the offline Vue page and third-party licenses. The plugin uses the Python standard library and the OrcaSlicer API at runtime.
 
 Tests use simulated printers and a local stand-in for the OrcaSlicer bridge. See the [validation checklist](docs/release.md).
 
@@ -60,9 +60,17 @@ The protocol uses an empty job ID. The printer does not offer an atomic compare-
 
 ## Device tab
 
-The plugin page works independently in English and Brazilian Portuguese, with light, dark and narrow layouts. On OrcaSlicer builds with the printer agent API, a machine preset using `printer_agent = flashforgecontrol` can also show a saved printer in **Device**. Select the target separately in OrcaSlicer. The adapter reports status without scanning the network or editing your presets. **Send** and **Print** are unavailable. See [setup and workflow comparison](docs/device.md) and [firmware evidence](docs/compatibility.md).
+The plugin page works independently in English and Brazilian Portuguese, with light, dark and narrow layouts. Keep your current print host if you only need the dashboard.
 
-The agent reports slots from the AD5X IFS or the Creator 5 series material station for [manual filament sync](docs/device.md#filament-sync). Verify each position, color and profile in OrcaSlicer before slicing. An empty or unknown slot can receive a default profile from the slicer.
+For the optional [**Device** tab](docs/device.md#connect-a-saved-printer) in OrcaSlicer 2.5.4, use a copy of your printer preset.
+
+1. In **Preferences**, open **Developer** and find **Experimental Features**. Enable **Use printer agents instead of print hosts** only if you want to change how all non-Bambu printers receive jobs.
+2. Edit the copy in Advanced mode. In **Basic information**, find the **Advanced** section and set **Printer Agent** to **Flashforge Control LAN**. Save the copy.
+3. Select your printer in **Device**. Check that the name matches the one on the plugin page. To undo the test, restore the original preset and global preference.
+
+The adapter reports status without scanning the network or editing your presets. **Send** and **Print** are unavailable. See [setup and workflow comparison](docs/device.md) and [firmware evidence](docs/compatibility.md).
+
+The agent reports slots from the AD5X IFS or the Creator 5 series material station for [manual filament sync](docs/device.md#filament-sync). When you use **Synchronize filament list from AMS**, verify each position, color and profile in OrcaSlicer before slicing. An empty or unknown slot can receive a default profile from the slicer.
 
 ## Protocol and credits
 
