@@ -426,6 +426,10 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
         def _unsupported(self, *args):
             return -7020
 
+        check_cert = _unsupported
+        ping_bind = _unsupported
+        bind = _unsupported
+        unbind = _unsupported
         start_print = _unsupported
         start_local_print = _unsupported
         start_local_print_with_record = _unsupported

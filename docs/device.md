@@ -7,6 +7,8 @@
 3. In **Device**, select the saved LAN printer. The plugin announces its saved entries only. Manual connection by address requires one matching saved endpoint and a successful read. The plugin page and the [OrcaSlicer device picker](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/GUI/DevManager.cpp#L738-L857) keep their own selections. Verify both before acting.
 4. Check the job state, progress and temperatures against the machine. The plugin page contains camera snapshots, file browsing, [project filament comparison](project.md) and confirmed pause, resume and cancel. Those controls are disabled by default.
 
+Adding a saved address connects over the LAN. Account pairing, unpairing and certificate validation are unavailable. The agent reports these operations as unsupported and keeps the saved printer unchanged.
+
 A build that only offers the Pages API can still use the dashboard. If the Device tab stays empty, check the preset, remove any ambiguity between saved endpoints and reconnect after editing credentials. Neither the plugin nor its tests establish compatibility with every host build.
 
 ## Transfer and controls

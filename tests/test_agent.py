@@ -142,6 +142,19 @@ class AgentTests(unittest.TestCase):
             )
             probe.assert_called_once()
 
+    def test_cloud_binding_and_certificate_checks_are_unsupported(self):
+        devices = self.agent._devices()
+        update = Mock()
+        self.assertEqual(self.agent.check_cert(), -7020)
+        self.assertEqual(self.agent.ping_bind("123456"), -7020)
+        self.assertEqual(
+            self.agent.bind("10.8.0.1", FIRST, "", "secure", "UTC", False, update),
+            -7020,
+        )
+        self.assertEqual(self.agent.unbind(FIRST), -7020)
+        update.assert_not_called()
+        self.assertEqual(self.agent._devices(), devices)
+
     def test_preset_binding_and_unsupported_commands(self):
         fields = {
             "printer_agent": "flashforgecontrol",
