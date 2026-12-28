@@ -38,11 +38,21 @@ O painel usa a API HTTP local na porta 8898 das famílias Adventurer 5M e 5M Pro
 2. Selecione **Adicionar impressora**, preencha os dados e escolha **Salvar impressora**. Autorize a conexão local se o OrcaSlicer pedir.
 3. Troque de máquina em **Impressoras**. O painel visível consulta o estado a cada 15 segundos. Se houver erro, confira a conexão e use **Atualizar**. **Remover impressora** apaga a entrada e as credenciais salvas.
 
-O painel segue o tema do sistema e permite escolher entre claro e escuro. A aba funciona de forma independente das funções nativas de dispositivo, impressão e envio. O plugin não inicia trabalhos nem envia arquivos.
+Para mudar o nome, use **Editar impressora**. Deixe os campos de conexão vazios para manter o endereço e as credenciais. Se trocar de máquina ou alterar o código, ative os comandos de novo.
+
+## Acompanhar a impressão
+
+- Confira a camada, o tempo decorrido, a estimativa restante e as temperaturas de cada ferramenta. O gráfico guarda até 30 minutos de leituras com o painel ativo.
+- Use **Listar arquivos** para pesquisar os nomes salvos na impressora. Alguns modelos informam a duração estimada, o peso do filamento, a quantidade de ferramentas e o uso da estação. A lista é somente para leitura.
+- Use **Ler filamentos do projeto** para comparar os materiais e as cores do OrcaSlicer com os da estação. Repita após mudar o projeto. O plugin preserva os perfis e a atribuição dos slots. [Detalhes da comparação](docs/project.md).
+
+## Aba Dispositivo
+
+O painel funciona de forma independente, com temas claro e escuro. Se o OrcaSlicer oferecer a API de agentes de impressora, um perfil com `printer_agent = flashforgecontrol` permite monitorar uma máquina salva na aba **Dispositivo**. Selecione a impressora também nessa aba. O plugin não varre a rede, altera perfis, envia arquivos nem inicia impressões. Veja a [comparação com outros plugins](docs/device.md) e os [limites por firmware](docs/compatibility.md).
 
 ## Câmera
 
-**Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local.
+**Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. Ocultar a página ou trocar de trabalho desativa essa opção.
 
 ## Comandos e segurança
 

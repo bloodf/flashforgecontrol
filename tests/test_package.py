@@ -57,9 +57,10 @@ class PackageTest(unittest.TestCase):
                 wheel.read(f"{info}/METADATA"),
             )
             wheel.extractall(directory)
-            subprocess.run(
-                [sys.executable, "-c", SMOKE_TEST], cwd=directory, check=True
-            )
+            for host in ("legacy", "device"):
+                subprocess.run(
+                    [sys.executable, "-c", SMOKE_TEST, host], cwd=directory, check=True
+                )
 
 
 SMOKE_TEST = """
@@ -75,9 +76,16 @@ sys.modules['orca'] = SimpleNamespace(
     register_capability=pages.append,
     request_permissions=lambda **values: permissions.append(values),
 )
+if sys.argv[1] == 'device':
+    sys.modules['orca'].printer_agent = SimpleNamespace(PrinterAgentBase=object, AgentInfo=SimpleNamespace)
 from flashforgecontrol import FlashforgeControl
 FlashforgeControl().register_capabilities()
 assert permissions == [{'threading': True, 'network': []}]
+if sys.argv[1] == 'device':
+    assert [c.__name__ for c in pages] == ['FlashforgePage', 'FlashforgeAgent']
+    assert pages[1]().get_name() == 'Flashforge Control LAN'
+else:
+    assert len(pages) == 1
 page = pages[0]()
 assert page.get_name() == 'Flashforge Control'
 assert Path(page.get_icon()).read_bytes()[16:24] == (40).to_bytes(4, 'big') * 2

@@ -12,7 +12,8 @@ from pathlib import Path
 
 import orca
 
-from . import core
+from . import core, project
+from .agent import FlashforgeAgent
 
 VERSION = "0.1.0"
 
@@ -129,13 +130,25 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             return
         cancel = threading.Event()
         self.revoked = cancel
+        if kind == "project":
+            try:
+                self.selected(message)
+                result = project.read(getattr(orca, "host", None))
+            except (ValueError, StopIteration):
+                self.reply(rid, error="settings")
+            else:
+                self.reply(rid, result=result)
+            finally:
+                self.busy.release()
+            return
         try:
             if "retry" in message and type(message["retry"]) is not bool:
                 raise ValueError("Invalid retry")
             if kind == "save":
-                host = core.address(message.get("host", "").strip())
-                ask_access(host, 8898)
-            elif kind in ("refresh", "camera", "prepare_command"):
+                printer = self._saved_printer(message)
+                ask_access(printer["host"], 8898)
+                message = {**message, "record": printer}
+            elif kind in ("refresh", "files", "camera", "prepare_command"):
                 printer = self.selected(message)
                 if message.get("retry") is True:
                     ask_access(printer["host"], 8080 if kind == "camera" else 8898)
@@ -160,6 +173,15 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             values = {"result": result}
         except core.AuthenticationError:
             values = {"error": "auth"}
+        except core.PrinterResponseError as exc:
+            values = {
+                "error": {
+                    -2: "lanMode",
+                    -1: "unsupported",
+                    2: "printerBusy",
+                    3: "fileMissing",
+                }.get(exc.code, "connection")
+            }
         except PermissionError:
             values = {
                 "error": "storage"
@@ -179,7 +201,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                 else (
                     "cameraError"
                     if kind == "camera"
-                    else ("connection" if kind == "refresh" else "settings")
+                    else ("connection" if kind in ("refresh", "files") else "settings")
                 )
             }
         except Exception:  # noqa: BLE001 - keep unexpected host failures out of the page.
@@ -191,14 +213,43 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         if not cancel.is_set():
             self.reply(rid, **values)
 
+    def _saved_printer(self, message):
+        fields = ("name", "host", "serial", "code")
+        if not all(isinstance(message.get(k), str) for k in fields):
+            raise ValueError("Invalid printer")
+        old = self.selected(message) if "printer" in message else {}
+        name, host, serial, code = (message[k].strip() for k in fields)
+        host = core.address(host or old.get("host", ""))
+        if old and host == old["host"]:
+            serial = serial or old["serial"]
+            if serial == old["serial"]:
+                code = code or old["code"]
+        if not serial or not code:
+            raise ValueError("Re-enter credentials for the new printer")
+        return {
+            "id": old.get("id") or uuid.uuid4().hex,
+            "name": name,
+            "host": host,
+            "serial": serial,
+            "code": code,
+            "commands": bool(
+                old.get("commands")
+                and (host, serial, code) == (old["host"], old["serial"], old["code"])
+            ),
+        }
+
     def _handle(self, message, cancel):
         kind = message.get("type")
-        if kind in ("refresh", "camera", "prepare_command", "confirm_command"):
+        if kind in ("refresh", "files", "camera", "prepare_command", "confirm_command"):
             printer = self.selected(message)
-            if kind == "refresh":
+            if kind in ("refresh", "files"):
+                result = (
+                    core.files(printer)
+                    if kind == "files"
+                    else core.report(core.detail(printer))
+                )
                 return core.redact(
-                    core.report(core.detail(printer)),
-                    (printer["serial"], printer["code"]),
+                    result, (printer["serial"], printer["code"], printer["host"])
                 )
             if kind == "camera":
                 return {"jpeg": base64.b64encode(core.camera(printer)).decode("ascii")}
@@ -228,7 +279,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                         "progress": identity[5],
                         "expires": 30,
                     },
-                    (printer["serial"], printer["code"]),
+                    (printer["serial"], printer["code"], printer["host"]),
                 )
                 result["token"] = token
                 return result
@@ -257,19 +308,17 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             return {"sent": True}
         config = json.loads(json.dumps(self.config))
         if kind == "save":
-            name, host, serial, code = (
-                message.get(k) for k in ("name", "host", "serial", "code")
-            )
-            if any(not isinstance(v, str) for v in (name, host, serial, code)):
-                raise ValueError("Invalid printer")
-            printer = {
-                "id": uuid.uuid4().hex,
-                "name": name.strip(),
-                "host": core.address(host.strip()),
-                "serial": serial.strip(),
-                "code": code.strip(),
-            }
-            config["printers"].append(printer)
+            printer = message["record"]
+            if "printer" in message:
+                self.selected(message)
+                index = next(
+                    i
+                    for i, item in enumerate(config["printers"])
+                    if item["id"] == printer["id"]
+                )
+                config["printers"][index] = printer
+            else:
+                config["printers"].append(printer)
             config["active"] = printer["id"]
         elif kind in ("select", "remove", "commands"):
             pid = message.get("printer")
@@ -302,3 +351,5 @@ class FlashforgeControl(orca.base):
     def register_capabilities(self):
         orca.request_permissions(threading=True, network=stored_origins())
         orca.register_capability(FlashforgePage)
+        if FlashforgeAgent is not None:
+            orca.register_capability(FlashforgeAgent)

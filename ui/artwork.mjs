@@ -77,7 +77,11 @@ async function dashboard(colorScheme, lang, scene = "overview") {
     problems.push(route.request().url());
     return route.abort();
   });
+  await page.clock.install();
   await page.addInitScript(() => {
+    let reading = 0;
+    const nozzle = [208, 210, 211, 209, 208, 209, 210, 211, 210, 209, 209, 210];
+    const bed = [59, 59, 60, 60, 60, 61, 61, 60, 59, 59, 60, 60];
     let receive;
     const job = "mounting-bracket.gcode";
     window.orca = {
@@ -86,6 +90,8 @@ async function dashboard(colorScheme, lang, scene = "overview") {
       },
       postMessage(m) {
         let result;
+        const i = reading % nozzle.length;
+        if (m.type === "refresh") reading++;
         if (m.type === "hello")
           result = {
             printers: [{ id: "one", name: "Flashforge AD5X", commands: true }],
@@ -101,6 +107,9 @@ async function dashboard(colorScheme, lang, scene = "overview") {
             layer: 408,
             layers: 600,
             remaining: 2460,
+            elapsed: 5230,
+            nozzle_model: "0.4 mm",
+            disk_remaining: 8192,
             error: "0",
             slots: ["#ec6a21", "#5ba3ad", "#e5ddcc", "#626589"].map(
               (color, i) => ({
@@ -111,8 +120,8 @@ async function dashboard(colorScheme, lang, scene = "overview") {
               }),
             ),
             temperatures: [
-              { label: "Nozzle", current: 209, target: 210 },
-              { label: "Bed", current: 60, target: 60 },
+              { label: "Nozzle", current: nozzle[i], target: 210 },
+              { label: "Bed", current: bed[i], target: 60 },
             ],
           };
         else if (m.type === "prepare_command")
@@ -136,6 +145,11 @@ async function dashboard(colorScheme, lang, scene = "overview") {
     (theme) => document.documentElement.dataset.orcaUiTheme === theme,
     colorScheme,
   );
+  await page.locator(".panel.job .progress").waitFor();
+  if (scene === "overview") {
+    for (let i = 1; i < 12; i++) await page.clock.fastForward(15000);
+    await page.locator(".trend").first().waitFor();
+  }
   await page.locator(".slots").waitFor();
   await page.evaluate(() => document.fonts.ready);
   const button = (name) => page.getByRole("button", { name, exact: true });

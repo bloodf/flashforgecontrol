@@ -42,7 +42,7 @@ await page.addInitScript(() => {
     enabled = false,
     denied = false,
     commands = 0,
-    dismissals = 0;
+    dismissals = 0, cameraCount = 0, refreshCount = 0, elapsed = 180;
   const printers = [],
     messages = [];
   window.testBridge = {
@@ -50,6 +50,7 @@ await page.addInitScript(() => {
     tick() {
       poll();
     },
+    restart() { elapsed = 1; },
     deny() {
       denied = true;
     },
@@ -73,7 +74,8 @@ await page.addInitScript(() => {
       let result, error;
       if (m.type === "hello") result = config();
       if (m.type === "save") {
-        printers.push({ id: "one", name: m.name });
+        if (m.printer) { assertFake(m.printer === "one" && !m.host && !m.serial && !m.code); printers[0].name = m.name; }
+        else printers.push({ id: "one", name: m.name });
         active = "one";
         result = config();
       }
@@ -90,7 +92,11 @@ await page.addInitScript(() => {
         enabled = m.enabled;
         result = config();
       }
+      if (m.type === "files") result = [{name: "cube.gcode", printing_time: 120, filament_weight: 5, tool_count: 2, uses_station: true}, {name: "other.gcode", printing_time: null, filament_weight: null, tool_count: null, uses_station: null}];
+      if (m.type === "project") result = {status: "ok", slots: [{slot: 1, material: "PETG", color: "#FF0000"}]};
+      if (m.type === "camera") { cameraCount++; result = {jpeg: "ZmFrZQ=="}; }
       if (m.type === "refresh") {
+        refreshCount++;
         if (denied) {
           denied = false;
           error = "permission";
@@ -102,10 +108,10 @@ await page.addInitScript(() => {
             file: "part.gcode",
             layer: null,
             layers: 10,
-            remaining: 120,
+            remaining: 120, elapsed, nozzle_model: "Brass", disk_remaining: 42,
             error: "0",
             slots: [{ id: 1, material: "PLA", color: "#ffffff", active: true }],
-            temperatures: [{ label: "Bed", current: 60, target: 60 }],
+            temperatures: [{ label: "Bed", current: 60 + refreshCount, target: 60 }],
           };
       }
       if (m.type === "prepare_command")
@@ -148,7 +154,43 @@ try {
   assert.equal(await page.getByText("null / 10").count(), 0);
   assert.equal(await page.getByText("Erro da impressora: 0").count(), 0);
   assert.equal(await page.getByText("FAKE-SECRET").count(), 0);
+  await page.getByRole("button", { name: "Editar impressora" }).click();
+  assert.equal(await page.getByLabel("Número de série").inputValue(), "");
+  assert.equal(await page.getByLabel("Código de verificação").inputValue(), "");
+  await page.getByLabel("Nome", { exact: true }).fill("Bench edited");
+  await page.getByRole("button", { name: "Salvar impressora" }).click();
+  await page.getByText("part.gcode").waitFor();
+  await page.getByText("Brass").waitFor();
+  await page.getByRole("button", {name: "Listar arquivos"}).click();
+  await page.getByText("cube.gcode").waitFor();
+  await page.getByLabel("Filtrar por nome").fill("cube");
+  assert.equal(await page.getByText("other.gcode").count(), 0);
+  await page.getByText("Filamento: 5 g").waitFor();
+  await page.getByRole("button", {name: "Ler filamentos do projeto"}).click();
+  await page.getByText("PETG").waitFor();
+  await page.getByLabel("Atualizar imagens com o painel visível").check();
+  await page.locator("img.camera").waitFor();
+  for (let i = 0; i < 3; i++) {
+    await page.waitForTimeout(5);
+    await page.evaluate(() => window.testBridge.tick());
+    await page.waitForTimeout(20);
+  }
+  await page.locator("svg.trend").waitFor();
+  assert.ok(await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "camera").length >= 2));
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", {configurable: true, value: true}); document.dispatchEvent(new Event("visibilitychange")); });
+  assert.equal(await page.locator("img.camera").count(), 0);
+  assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", {configurable: true, value: false}); document.dispatchEvent(new Event("visibilitychange")); });
+  await page.getByLabel("Atualizar imagens com o painel visível").check();
+  await page.locator("img.camera").waitFor();
+  await page.evaluate(() => { window.testBridge.restart(); window.testBridge.tick(); });
+  await page.locator("img.camera").waitFor({state: "detached"});
+  assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
+  await page.getByLabel("Atualizar imagens com o painel visível").check();
+  await page.locator("img.camera").waitFor();
   await page.getByLabel("Ativar comandos para esta impressora").check();
+  assert.equal(await page.locator("img.camera").count(), 0);
+  assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
   await page.getByRole("button", { name: "Pausar", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("part.gcode").waitFor();
@@ -179,6 +221,8 @@ try {
   await page
     .getByText("O acesso à rede local foi negado.", { exact: false })
     .waitFor();
+  assert.equal(await page.getByText("cube.gcode").count(), 0);
+  assert.equal(await page.getByText("PETG").count(), 0);
   await page.getByRole("button", { name: "Tentar novamente" }).click();
   await page.getByText("part.gcode").waitFor();
   assert.equal(
@@ -189,7 +233,7 @@ try {
     ),
     true,
   );
-  await page.setViewportSize({ width: 360, height: 720 });
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.getByLabel("Tema").selectOption("light");
   await page.getByLabel("Idioma").selectOption("en");
   await page.getByText("Current job").waitFor();
@@ -203,12 +247,12 @@ try {
     await page.evaluate(() => document.documentElement.dataset.orcaUiTheme),
     "light",
   );
-  await page.getByRole("button", { name: "Remove printer · Bench" }).click();
+  await page.getByRole("button", { name: "Remove printer · Bench edited" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Keep printer" })
     .click();
-  await page.getByRole("button", { name: "Remove printer · Bench" }).click();
+  await page.getByRole("button", { name: "Remove printer · Bench edited" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Remove printer", exact: true })
@@ -217,7 +261,7 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
-    "Offline Chrome passed: pt/en, dark/light, narrow layout, retry, confirmation, expiry and removal.",
+    "Offline Chrome passed: editing, files, project, trend, camera, pt/en, themes, 320px, retry, confirmation, expiry and removal.",
   );
 } finally {
   await browser.close();

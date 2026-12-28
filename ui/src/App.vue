@@ -1,8 +1,36 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
+import TemperatureTrend from "./TemperatureTrend.vue";
 import mark from "../../assets/orca-cloud/flashforgecontrol-tile.svg?inline";
 const strings = {
   en: {
+    files: "Printer files",
+    showFiles: "Load files",
+    reloadFiles: "Reload files",
+    filterFiles: "Filter by filename",
+    noFiles: "No print files found on this printer.",
+    noMatches: "No filenames match this filter.",
+    readonly: "Read only",
+    project: "Project filaments",
+    compare: "Read project filaments",
+    projectNote: "These are the slots configured in OrcaSlicer. Compare them with the printer slots before printing.",
+    noProject: "OrcaSlicer did not report project filaments. Open a project and try again.",
+    trend: "Recent readings, up to 30 min",
+    autoCamera: "Refresh snapshots while visible",
+    estimated: "Estimated time",
+    filament: "Filament",
+    unsupported: "This firmware does not support the request.",
+    readAt: "Read at",
+    refreshProject: "Refresh project filaments",
+    tools: "Tools",
+    lanMode: "Enable LAN-only mode on the printer and retry.",
+    printerBusy: "The printer is busy. Check its status and try again later.",
+    fileMissing: "The printer could not find this file. Reload the list.",
+    edit: "Edit printer",
+    keepCredentials: "Leave the connection fields blank to keep them. For a new address, enter both the serial number and check code.",
+    nozzleModel: "Nozzle model",
+    storageReading: "Free space (firmware units)",
+    station: "Material station",
     subtitle: "LAN printer dashboard",
     printers: "Printers",
     add: "Add printer",
@@ -94,6 +122,33 @@ const strings = {
     preparing: "Preparing…",
   },
   pt: {
+    files: "Arquivos da impressora",
+    showFiles: "Listar arquivos",
+    reloadFiles: "Recarregar arquivos",
+    filterFiles: "Filtrar por nome",
+    noFiles: "Nenhum arquivo de impressão encontrado na impressora.",
+    noMatches: "Nenhum nome corresponde ao filtro.",
+    readonly: "Somente leitura",
+    project: "Filamentos do projeto",
+    compare: "Ler filamentos do projeto",
+    projectNote: "Estes são os slots configurados no OrcaSlicer. Compare com os slots da impressora antes de imprimir.",
+    noProject: "O OrcaSlicer não informou os filamentos. Abra um projeto e tente novamente.",
+    trend: "Leituras recentes, até 30 min",
+    autoCamera: "Atualizar imagens com o painel visível",
+    estimated: "Tempo estimado",
+    filament: "Filamento",
+    unsupported: "O firmware não aceita esse pedido.",
+    readAt: "Leitura às",
+    refreshProject: "Atualizar filamentos do projeto",
+    tools: "Ferramentas",
+    lanMode: "Ative o modo somente LAN na impressora e tente novamente.",
+    printerBusy: "A impressora está ocupada. Confira o estado e tente de novo mais tarde.",
+    fileMissing: "A impressora não encontrou o arquivo. Recarregue a lista.",
+    edit: "Editar impressora",
+    keepCredentials: "Deixe os campos de conexão vazios para mantê-los. Ao mudar o endereço, informe o número de série e o código de verificação.",
+    nozzleModel: "Modelo do bico",
+    storageReading: "Espaço livre (unidade do firmware)",
+    station: "Estação de filamentos",
     subtitle: "Painel da impressora na rede local",
     printers: "Impressoras",
     add: "Adicionar impressora",
@@ -205,6 +260,19 @@ const ticket = ref(null),
   confirmDialog = ref(null),
   removeDialog = ref(null);
 const form = ref(emptyForm());
+const editingId = ref("");
+const files = ref(null), fileFilter = ref(""), projectSlots = ref(null);
+const autoCamera = ref(false), readingAt = ref(0);
+let cameraGeneration = 0;
+const filteredFiles = computed(() => (files.value || []).filter(f => f.name.toLocaleLowerCase().includes(fileFilter.value.toLocaleLowerCase())));
+function stopCamera() { cameraGeneration++; autoCamera.value = false; frame.value = ""; }
+function hidden() {
+  if (document.hidden) {
+    stopCamera();
+    readingAt.value = 0;
+  }
+}
+function minutes(value) { return Math.round(value / 60) + " " + t.value.minutes; }
 const selected = computed(() =>
   printers.value.find((p) => p.id === active.value),
 );
@@ -253,7 +321,8 @@ function update(data) {
 function clearView() {
   generation++;
   status.value = null;
-  frame.value = "";
+  stopCamera();
+  files.value = null; fileFilter.value = ""; projectSlots.value = null; readingAt.value = 0;
 }
 function applyTheme() {
   const dark =
@@ -277,6 +346,7 @@ async function execute(work, { clearError = true } = {}) {
     await work();
     return true;
   } catch (e) {
+    stopCamera();
     if (!disposed) error.value = typeof e === "string" ? e : "unknown";
     return false;
   } finally {
@@ -295,18 +365,25 @@ async function refresh(retry = false) {
     return;
   const printer = active.value,
     gen = generation;
-  await execute(async () => {
+  const ok = await execute(async () => {
     try {
       const result = await request("refresh", { printer, retry });
-      if (gen === generation && active.value === printer) status.value = result;
+      if (gen !== generation || active.value !== printer) return;
+      const previous = status.value;
+      if (previous && (
+        result.file !== previous.file || result.status !== previous.status ||
+        result.model !== previous.model ||
+        (result.elapsed != null && previous.elapsed != null && result.elapsed < previous.elapsed) ||
+        (result.progress != null && previous.progress != null && result.progress < previous.progress)
+      )) stopCamera();
+      status.value = result;
+      if (!document.hidden) readingAt.value = Date.now();
     } catch (e) {
-      if (gen === generation) {
-        status.value = null;
-        frame.value = "";
-      }
+      if (gen === generation) clearView();
       throw e;
     }
   });
+  if (ok && autoCamera.value && !document.hidden && gen === generation) await camera(false);
 }
 async function load() {
   const ok = await execute(async () => update(await request("hello")));
@@ -321,14 +398,16 @@ async function changePrinter(event) {
   if (ok) await refresh();
   else event.target.value = active.value;
 }
-function edit(open) {
+function edit(open, existing = false) {
+  stopCamera();
   editing.value = open;
-  form.value = emptyForm();
+  editingId.value = open && existing ? active.value : "";
+  form.value = { ...emptyForm(), name: existing ? selected.value?.name || "" : "" };
   error.value = "";
   notice.value = "";
 }
 async function save() {
-  const values = { ...form.value };
+  const values = { ...form.value, ...(editingId.value ? { printer: editingId.value } : {}) };
   const ok = await execute(async () => update(await request("save", values)));
   form.value.serial = "";
   form.value.code = "";
@@ -349,18 +428,41 @@ async function remove() {
     await refresh();
   }
 }
-async function camera() {
-  retryAction = camera;
+async function camera(retry = true) {
+  retryAction = () => camera(true);
   const printer = active.value,
-    gen = generation;
+    gen = generation, cameraGen = cameraGeneration;
   frame.value = "";
   await execute(async () => {
-    const result = await request("camera", { printer, retry: true });
-    if (gen === generation && active.value === printer)
+    const result = await request("camera", { printer, retry: retry === true });
+    if (gen === generation && cameraGen === cameraGeneration && active.value === printer && !document.hidden && (retry === true || autoCamera.value))
       frame.value = "data:image/jpeg;base64," + result.jpeg;
   });
 }
+async function loadFiles() {
+  const printer = active.value, gen = generation;
+  retryAction = loadFiles;
+  await execute(async () => {
+    files.value = null;
+    const result = await request("files", { printer, retry: true });
+    if (gen === generation && printer === active.value) files.value = result;
+  });
+}
+async function loadProject() {
+  const printer = active.value, gen = generation;
+  retryAction = loadProject;
+  await execute(async () => {
+    projectSlots.value = null;
+    const result = await request("project", { printer, retry: true });
+    if (gen === generation && printer === active.value) projectSlots.value = result;
+  });
+}
+async function toggleCamera(event) {
+  autoCamera.value = event.target.checked;
+  if (autoCamera.value) await camera(true); else stopCamera();
+}
 async function toggleCommands(event) {
+  stopCamera();
   const enabled = event.target.checked,
     printer = active.value;
   const ok = await execute(async () =>
@@ -369,6 +471,7 @@ async function toggleCommands(event) {
   if (!ok) event.target.checked = !!selected.value?.commands;
 }
 async function prepare(action) {
+  stopCamera();
   retryAction = () => prepare(action);
   const printer = active.value,
     gen = generation;
@@ -420,6 +523,7 @@ function errorText(code) {
 }
 onMounted(() => {
   applyTheme();
+  document.addEventListener("visibilitychange", hidden);
   if (window.orca)
     window.orca.onMessage((m) => {
       const p = pending.get(m?.id);
@@ -435,6 +539,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   disposed = true;
+  document.removeEventListener("visibilitychange", hidden);
   clearInterval(poll);
   clearTimeout(expiry);
   form.value = emptyForm();
@@ -490,8 +595,8 @@ onUnmounted(() => {
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <form v-if="editing" class="panel form" @submit.prevent="save">
       <p class="eyebrow">FLASHFORGE CONTROL</p>
-      <h2>{{ t.add }}</h2>
-      <p class="hint">{{ t.setup }}</p>
+      <h2>{{ editingId ? t.edit : t.add }}</h2>
+      <p class="hint">{{ editingId ? t.keepCredentials : t.setup }}</p>
       <div class="form-grid">
         <label
           >{{ t.name
@@ -505,7 +610,7 @@ onUnmounted(() => {
           >{{ t.address
           }}<input
             v-model="form.host"
-            required
+            :required="!editingId"
             inputmode="decimal"
             autocomplete="off"
             :disabled="busy" /></label
@@ -513,7 +618,7 @@ onUnmounted(() => {
           >{{ t.serial
           }}<input
             v-model="form.serial"
-            required
+            :required="!editingId"
             maxlength="128"
             autocomplete="off"
             :disabled="busy" /></label
@@ -521,7 +626,7 @@ onUnmounted(() => {
           >{{ t.code
           }}<input
             v-model="form.code"
-            required
+            :required="!editingId"
             type="password"
             maxlength="128"
             autocomplete="new-password"
@@ -571,7 +676,7 @@ onUnmounted(() => {
               @click="edit(true)"
             >
               {{ t.add }}
-            </button>
+            </button><button class="quiet" :disabled="busy" @click="edit(true, true)">{{ t.edit }}</button>
           </div>
         </section>
         <section class="panel job">
@@ -611,6 +716,9 @@ onUnmounted(() => {
                   : "—"
               }}</strong>
             </div>
+            <div><span>{{ t.elapsed }}</span><strong>{{ status?.elapsed != null ? minutes(status.elapsed) : "—" }}</strong></div>
+            <div><span>{{ t.nozzleModel }}</span><strong>{{ status?.nozzle_model || "—" }}</strong></div>
+            <div><span>{{ t.storageReading }}</span><strong>{{ status?.disk_remaining ?? "—" }}</strong></div>
             <div>
               <span>{{ t.firmware }}</span><strong>{{
                 status?.firmware || "—"
@@ -650,7 +758,7 @@ onUnmounted(() => {
               :key="temp.label"
               class="temperature"
             >
-              <span>{{ sensorText(temp.label) }}</span><strong
+              <span>{{ sensorText(temp.label) }}</span><TemperatureTrend :key="active + temp.label" :value="temp.current" :at="readingAt" :label="sensorText(temp.label) + ' · ' + t.trend" /><strong
                 >{{ temp.current ?? "—" }} °C
                 <small v-if="temp.target != null"
                   >/ {{ temp.target }} °C</small
@@ -663,7 +771,8 @@ onUnmounted(() => {
             <h2>{{ t.camera }}</h2>
             <img v-if="frame" :src="frame" :alt="t.camera" class="camera" />
             <p v-else class="hint">{{ t.cameraHint }}</p>
-            <button class="quiet" :disabled="busy" @click="camera">
+            <label class="toggle"><input type="checkbox" :checked="autoCamera" :disabled="busy" @change="toggleCamera" />{{ t.autoCamera }}</label>
+            <button class="quiet" :disabled="busy" @click="camera(true)">
               {{ t.cameraLoad }}
             </button>
           </section>
@@ -685,6 +794,20 @@ onUnmounted(() => {
             </li>
           </ul>
           <p v-else class="hint">{{ t.noData }}</p>
+        </section>
+        <section class="panel">
+          <h2>{{ t.project }}</h2><p class="hint">{{ t.projectNote }}</p>
+          <button class="quiet" :disabled="busy" @click="loadProject">{{ projectSlots ? t.refreshProject : t.compare }}</button>
+          <ul v-if="projectSlots?.status === 'ok'" class="slots"><li v-for="slot in projectSlots.slots" :key="slot.slot"><div class="slot-title"><i :style="{backgroundColor: slot.color || 'transparent'}"></i>#{{ slot.slot }}</div><strong>{{ slot.material || t.noData }}</strong><small v-if="slot.color">{{ slot.color }}</small></li></ul>
+          <p v-else-if="projectSlots" class="hint">{{ t.noProject }}</p>
+        </section>
+        <section class="panel">
+          <h2>{{ t.files }} <small>{{ t.readonly }}</small></h2>
+          <button class="quiet" :disabled="busy" @click="loadFiles">{{ files ? t.reloadFiles : t.showFiles }}</button>
+          <template v-if="files"><label>{{ t.filterFiles }}<input v-model="fileFilter" type="search" /></label>
+            <p v-if="!filteredFiles.length" class="hint">{{ files.length ? t.noMatches : t.noFiles }}</p>
+            <ul v-else class="file-list"><li v-for="file in filteredFiles" :key="file.name"><strong>{{ file.name }}</strong><span v-if="file.printing_time != null">{{ t.estimated }}: {{ minutes(file.printing_time) }}</span><span v-if="file.filament_weight != null">{{ t.filament }}: {{ file.filament_weight }} g</span><span v-if="file.tool_count != null">{{ t.tools }}: {{ file.tool_count }}</span><span v-if="file.uses_station != null">{{ t.station }}: {{ file.uses_station ? '✓' : '—' }}</span></li></ul>
+          </template>
         </section>
         <section class="panel settings">
           <h2>{{ t.controls }}</h2>

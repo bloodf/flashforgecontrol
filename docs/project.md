@@ -1,0 +1,7 @@
+# Project filament read
+
+`project.read(orca.host)` reads the merged OrcaSlicer configuration when the operator requests it. Call it on the Orca UI thread. It returns `status` (`ok`, `unavailable`, or `invalid`) and `slots`, ordered and numbered from 1. Each slot has `material` and `color`; an unknown or invalid color is an empty string. Missing values do not shift other slots. The helper reads only `filament_type` and `filament_colour`; it does not open files, contact a printer, change presets, or create mappings.
+
+These are configured project slots, not proof that a particular plate uses them, that a physical station slot corresponds to them, or that a print can proceed. Compare with independently obtained station telemetry as advisory information only. Mixed colors, unavailable telemetry, unspecified material, and colors that are not six-digit RGB cannot establish a match. A fresh read is needed after project changes.
+
+The pinned [OrcaSlicer host binding](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/plugin/host/PluginHostPresets.cpp) describes `preset_bundle().full_config_value()` as the serialized merged configuration used for slicing, in slot order, and describes string-list serialization. Each call rebuilds that configuration. Older builds may lack this binding; the helper reports unavailable. Tests use mock host responses; no Orca runtime or printer has been verified.

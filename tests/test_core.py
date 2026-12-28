@@ -66,6 +66,66 @@ class Tests(unittest.TestCase):
                 )
         self.assertIsNone(core.report({"printProgress": 1.5})["progress"])
 
+    def test_file_lists_and_protocol_codes(self):
+        printer = {"host": "10.0.0.5", "serial": "x", "code": "secret"}
+
+        def fake(value):
+            return Fake(json.dumps(value).encode())
+
+        simple = fake({"code": 0, "gcodeList": ["part.gcode"]})
+        self.assertEqual(core.files(printer, simple)[0]["name"], "part.gcode")
+        self.assertEqual(simple.request.full_url, "http://10.0.0.5:8898/gcodeList")
+        self.assertEqual(
+            json.loads(simple.request.data),
+            {"serialNumber": "x", "checkCode": "secret"},
+        )
+        row = {
+            "gcodeFileName": "part.3mf",
+            "printingTime": 420,
+            "totalFilamentWeight": 12.5,
+            "gcodeToolCnt": 2,
+            "useMatlStation": True,
+        }
+        expected = {
+            "name": "part.3mf",
+            "printing_time": 420,
+            "filament_weight": 12.5,
+            "tool_count": 2,
+            "uses_station": True,
+        }
+        for response in (
+            {"code": 0, "gcodeListDetail": [row]},
+            {"code": 0, "gcodeList": ["part.3mf"], "gcodeListDetail": [row]},
+        ):
+            self.assertEqual(core.files(printer, fake(response)), [expected])
+        for names in (["../secret"], ["same", "same"], ["a"] * (core.MAX_FILES + 1)):
+            with self.assertRaises(ValueError):
+                core.files(printer, fake({"code": 0, "gcodeList": names}))
+        for bad in (
+            {"code": 0},
+            {"code": 0, "gcodeListDetail": [{**row, "printingTime": True}]},
+            {"code": 0, "gcodeList": [], "gcodeListDetail": [row]},
+        ):
+            with self.assertRaises(ValueError):
+                core.files(printer, fake(bad))
+        for code in (-2, -1, 2, 3):
+            with self.assertRaises(core.PrinterResponseError) as error:
+                core.files(printer, fake({"code": code, "message": "secret"}))
+            self.assertEqual(error.exception.code, code)
+            self.assertNotIn("secret", str(error.exception))
+        with self.assertRaises(core.AuthenticationError):
+            core.files(printer, fake({"code": 1}))
+
+    def test_report_additional_diagnostics(self):
+        result = core.report(
+            {"printDuration": 90, "nozzleModel": "0.4", "remainingDiskSpace": 2.5}
+        )
+        self.assertEqual(
+            (result["elapsed"], result["nozzle_model"], result["disk_remaining"]),
+            (90, "0.4", 2.5),
+        )
+        self.assertIsNone(core.report({"printDuration": True})["elapsed"])
+
     def test_control_payload_matches_firmware(self):
         printer = {"host": "10.0.0.5", "serial": "x", "code": "y"}
         for action in ("pause", "continue", "cancel"):
@@ -142,6 +202,96 @@ class Tests(unittest.TestCase):
         )
         with self.assertRaises(ConnectionError):
             core.camera(printer, fake)
+
+    def test_station_empty_conflicts_and_active_boolean(self):
+        data = {
+            "matlStationInfo": {
+                "currentSlot": 2,
+                "slotInfos": [
+                    {
+                        "slotId": 1,
+                        "hasFilament": True,
+                        "materialName": "PLA",
+                        "materialColor": "#ABCDEF",
+                    },
+                    {
+                        "slotId": 2,
+                        "hasFilament": False,
+                        "materialName": "stale",
+                        "materialColor": "#123456",
+                    },
+                    {"slotId": 3, "hasFilament": True, "materialName": "PETG"},
+                    {"slotId": 3, "hasFilament": True, "materialName": "ABS"},
+                    {"slotId": 4, "hasFilament": "false", "materialName": "PLA"},
+                ],
+            }
+        }
+        slots = core.report(data)["slots"]
+        self.assertEqual(
+            slots,
+            [
+                {"id": 1, "material": "PLA", "color": "#ABCDEF", "active": False},
+                {"id": 2, "material": "", "color": "", "active": False},
+            ],
+        )
+        data["matlStationInfo"]["currentSlot"] = True
+        self.assertFalse(any(slot["active"] for slot in core.report(data)["slots"]))
+        data["matlStationInfo"]["currentSlot"] = 1
+        self.assertTrue(core.report(data)["slots"][0]["active"])
+
+    def test_legacy_filaments_are_not_guessed(self):
+        self.assertEqual(
+            core.report({"nozzleCnt": 4, "rightFilamentType": "PLA;PETG;ABS;PLA"})[
+                "slots"
+            ],
+            [],
+        )
+        self.assertEqual(
+            core.report({"nozzleCnt": 1, "rightFilamentType": "PLA;PETG"})["slots"], []
+        )
+        self.assertEqual(
+            core.report(
+                {"nozzleCnt": 1, "rightFilamentType": "PLA", "leftFilamentType": "PETG"}
+            )["slots"],
+            [],
+        )
+        self.assertEqual(
+            core.report({"nozzleCnt": 1, "rightFilamentType": "PLA"})["slots"][0][
+                "material"
+            ],
+            "PLA",
+        )
+        self.assertEqual(
+            core.report(
+                {"matlStationInfo": {"slotInfos": []}, "rightFilamentType": "PLA"}
+            )["slots"],
+            [],
+        )
+
+    def test_nozzle_arrays_keep_each_tool_and_targets(self):
+        detail = {
+            "nozzleCnt": 4,
+            "nozzleTemps": [200, -100, 205],
+            "nozzleTargetTemps": [210, 215, 220, 225],
+            "rightTemp": 190,
+        }
+        temps = core.report(detail)["temperatures"]
+        self.assertEqual(
+            temps,
+            [
+                {"label": "Tool 0", "current": 200.0, "target": 210.0},
+                {"label": "Tool 1", "current": None, "target": 215.0},
+                {"label": "Tool 2", "current": 205.0, "target": 220.0},
+                {"label": "Tool 3", "current": None, "target": 225.0},
+            ],
+        )
+        self.assertEqual(
+            core.report({"nozzleCnt": 4, "rightTemp": 190})["temperatures"], []
+        )
+        self.assertEqual(
+            core.report({"nozzleCnt": 1, "rightTemp": 190})["temperatures"][0]["label"],
+            "Nozzle",
+        )
 
     def test_temperatures_and_monotonic_job_telemetry(self):
         result = core.report(

@@ -38,11 +38,19 @@ This page targets the local HTTP API on port 8898 used by the Adventurer 5M, 5M 
 2. Select **Add printer**, enter the name and connection details, then select **Save printer**. Allow the local connection in OrcaSlicer if prompted.
 3. Use **Printers** to switch between saved devices. The visible page refreshes every 15 seconds. After an error, check the connection and select **Refresh**. **Remove printer** deletes the local entry and its saved credentials.
 
+Use **Edit printer** to rename a saved entry. Leave the connection fields blank to keep the same endpoint and credentials. A changed printer or check code needs a fresh opt-in for controls.
+
+## Check a print
+
+- Follow elapsed and remaining time, layer, recent temperatures and individual tools when the printer reports them. The chart keeps up to 30 minutes while the page is active.
+- Select **Load files** to search the printer's file list. Some models also report estimated print time, filament weight, tool count and station use. This list is read-only.
+- Select **Read project filaments** to compare OrcaSlicer's configured materials and colors with the station. Repeat after editing the project. The plugin leaves presets and slot assignments unchanged. See [how this comparison works](docs/project.md).
+
 Credentials are stored in the plugin's private storage file with owner-only file permissions where supported. Flashforge's API sends them as **unencrypted HTTP** on the local network. Use a trusted LAN. Connections bypass proxies, accept only private IPv4 addresses, and reject redirects. The plugin does not discover devices, send credentials to cloud services, or log credentials.
 
 ## Camera
 
-Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. The plugin does not connect automatically, follow redirects, use a proxy, accept a printer-supplied stream URL, or send credentials to the camera. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
+Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. Enable **Refresh snapshots while visible** for a new frame after each successful dashboard refresh. Hiding the page or changing the job turns it off. The camera client rejects redirects, ignores proxies and printer-supplied URLs and sends no credentials. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
 
 ## Printer commands
 
@@ -50,7 +58,9 @@ Pause, resume and cancel are disabled by default for each printer. Turn on **Ena
 
 The protocol uses an empty job ID. The printer does not offer an atomic compare-and-command operation, so a print could change between the final status read and the command arriving. A same-file restart that has already reached the earlier counters, or stale telemetry returned by the printer itself, cannot be identified reliably because the API provides no verified job identity or sample timestamp. Check the physical printer before using controls. Commands have not been tested on physical hardware in this project.
 
-This plugin currently provides an OrcaSlicer **Pages tab**. It does not replace OrcaSlicer's built-in Device tab or provide a printer agent for Print/Send. The dashboard is English or Brazilian Portuguese and supports light, dark and narrow layouts. Each printer reports its own available fields.
+## Device tab
+
+The plugin page works independently in English and Brazilian Portuguese, with light, dark and narrow layouts. On OrcaSlicer builds with the printer agent API, a machine preset using `printer_agent = flashforgecontrol` can also show a saved printer in **Device**. Select the target separately in OrcaSlicer. The adapter reports status without scanning the network or editing your presets. **Send** and **Print** are unavailable. See [setup and workflow comparison](docs/device.md) and [firmware evidence](docs/compatibility.md).
 
 ## Protocol and credits
 

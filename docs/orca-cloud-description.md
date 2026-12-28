@@ -17,13 +17,13 @@ Enable LAN-only mode. Under **Add printer**, enter a name, the private IPv4 addr
 
 ## Follow the job
 
-Check the layer, progress, time left and temperatures. **Get camera frame** fetches one image on request if the printer exposes a compatible local MJPEG stream.
+Check the layer, elapsed time, time left and up to 30 minutes of temperature readings. **Load files** searches the printer's file list. **Get camera frame** fetches a single image from a compatible MJPEG stream. Enable **Refresh snapshots while visible** to follow the print. Compatible OrcaSlicer builds can also show a saved printer in **Device** with the flashforgecontrol agent.
 
 ![Current print and progress](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-02-status-en.png)
 
 ## Check the filament
 
-See filament colors and materials. The active slot is highlighted when the printer reports it.
+See the materials, colors and active slot reported by the printer. Choose **Read project filaments** to compare with OrcaSlicer. The plugin leaves your presets and slot assignments unchanged.
 
 ![Reported filament slots](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-03-slots-en.png)
 

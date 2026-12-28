@@ -447,3 +447,12 @@ dialog .actions {
     font-size: 1.15rem;
   }
 }
+.file-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
+.file-list li { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px; border: 1px solid #8884; border-radius: 8px; overflow-wrap: anywhere; }
+.file-list strong { flex-basis: 100%; min-width: 0; }
+.file-list span { font-size: .8rem; }
+.panel > .hint { margin: 12px 0; }
+.panel > label.toggle { margin: 14px 0; display: flex; align-items: center; gap: 8px; }
+.panel > label:not(.toggle) { margin-top: 14px; }
+.toolbar-actions { flex-wrap: wrap; }
+.temperature { flex-wrap: wrap; }

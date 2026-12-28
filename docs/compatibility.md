@@ -1,0 +1,32 @@
+# FlashForge LAN compatibility
+
+The LAN implementation uses authenticated HTTP requests to a configured private IPv4 address on port 8898. The public API descriptions below cover Adventurer 5M firmware 3.2.7, AD5X firmware 1.2.1 and Creator 5 firmware 1.9.2. They are protocol references, not a guarantee for every firmware version or model. LAN mode and valid serial number and check code are required.
+
+## Read-only data
+
+`/detail` provides status and telemetry. The reported remaining and elapsed times (`estimatedTime` and `printDuration`) are seconds. `remainingDiskSpace` is exposed as a number without a unit because the referenced specifications do not establish one. Telemetry may be absent or invalid. A third-party Creator 5 integration reports that idle or non-job fields may contain stale or garbage values; treat them as printer-reported information, not proof of an active job.
+
+`/gcodeList` returns stored file names. Creator 5 documentation shows names; AD5X documentation also describes optional detail records containing print time in seconds, filament weight in grams, tool count and material-station use. The implementation accepts a name list, a detail list, or both. It rejects inconsistent names or metadata, duplicate or unsafe names, more than 512 entries, and responses larger than 1 MiB. Optional metadata may be unavailable. Bounds on metadata are defensive validation limits, not printer specifications.
+
+Protocol response code 1 indicates a credential mismatch. Codes -1, -2, 2 and 3 indicate a parameter error, LAN mode disabled, printer busy and file not found respectively; they are not treated as credential failures. HTTP 401 and 403 are treated as authentication failures. Unknown response codes are rejected.
+
+## Upload and validation limits
+
+No upload transport is provided by this implementation. Public integrations describe HTTP multipart upload, but overwrite and atomic collision behavior are not established. One third-party implementation restricts its upload to Adventurer 5M non-Pro; another reports Creator 5 extracts 3MF files on the printer and may retain material mappings. Orca-Flashforge also contains a separate TCP console upload path. These reports do not establish safe or compatible upload behavior across models.
+
+The implementation has been checked with simulated responses. No physical printer, LAN discovery, firmware behavior, or Orca runtime integration was verified by those tests.
+
+## Pinned public references
+
+- [Adventurer 5M API, firmware 3.2.7](https://github.com/Parallel-7/flashforge-api-docs/blob/7e3bc8b8d196f0bab25205cf0fde2c99c010798b/endpoints/endpoints_5m_3.2.7.yaml)
+- [AD5X API, firmware 1.2.1](https://github.com/Parallel-7/flashforge-api-docs/blob/7e3bc8b8d196f0bab25205cf0fde2c99c010798b/endpoints/endpoints_ad5x_1.2.1.yaml)
+- [Creator 5 API, firmware 1.9.2](https://github.com/Parallel-7/flashforge-api-docs/blob/7e3bc8b8d196f0bab25205cf0fde2c99c010798b/endpoints/endpoints_creator5_1.9.2.yaml)
+- [Creator 5 integration and firmware observations](https://github.com/ben0551/orca-flashforge-c5/blob/50107713d616d25c9768587c9e95a8cead5059a6/flashforge-c5_any.py)
+- [FlashForge Device Tab integration](https://github.com/UshMask/flashforge-device-tab/blob/f86bb181d177af09fb2d3a0f7c7b17a7edb208dc/flashforge_device_tab.py)
+- [Orca-Flashforge TCP print host](https://github.com/FlashForge/Orca-Flashforge/blob/c45cc8216c184574c36873314ae7caea67c7a1ad/src/slic3r/Utils/Flashforge.cpp)
+
+## Material and temperature telemetry
+
+The AD5X and Creator 5 references describe `matlStationInfo.slotInfos` with 1-based slot IDs; Creator 5 documents `currentSlot` 0 as none. A slot explicitly reported empty is displayed without material, color or an active indication, even if the other fields contain stale values. Conflicting duplicate IDs are omitted. The Creator 5 Pro samples in the sibling Spooler fixture include four independently identified slots and semicolon-separated legacy filament strings. Neither the API descriptions nor that observation establish a reliable legacy-string-to-slot mapping when station records are missing, so multi-tool material fallback is omitted rather than guessed.
+
+Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. The sibling Spooler fixture is a local example, not independent hardware validation by this plugin. These safeguards are tested with simulated input and do not establish behavior on every firmware.

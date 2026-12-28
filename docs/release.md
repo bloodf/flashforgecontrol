@@ -11,6 +11,13 @@ This repository publishes source and artwork. Its CI verifies the build and runs
 5. Use an operator-approved, disposable print. Keep controls off until ready. Dismiss a confirmation and let another expire after 30 seconds. Neither should send a command. Verify pause and resume on the intended print. Only test cancellation when explicitly permitted. Check the printer after a lost response before doing anything else.
 6. Record model, firmware, OS, OrcaSlicer version, plugin commit and results. Remove addresses, credentials, identifiers, personal filenames and camera images from public reports. A simulated test run cannot confirm hardware behavior.
 
+## Integration checks
+
+- Test the [Device setup](device.md) on a compatible host. Compare the Page and Device selections, change a saved address, switch devices and disconnect during a refresh. Check that the wrong device never receives status or controls. Confirm that a Pages-only host still opens the dashboard.
+- Read files and project filaments, then change the project and read again. Verify colors and physical slot numbers. Check that no assignments or profiles change. Compare temperature trends with current readings.
+- With a compatible camera, test a manual image and opt into automatic snapshots. Hide the page, disconnect and switch jobs. Confirm that an old frame cannot reappear.
+- Check T0–T3 against the printer's tool labels where available. Compare a known empty slot with the dashboard. Verify that neither Send nor Print transfers a file.
+
 ## Artwork
 
 The Flashforge AD5X is an original Blender illustration based on the printer's appearance. It does not demonstrate hardware compatibility. Product and company names identify the depicted equipment. No endorsement is implied.

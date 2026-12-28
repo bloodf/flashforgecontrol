@@ -69,6 +69,94 @@ class HostTests(unittest.TestCase):
             time.sleep(0.001)
         return next((m for m in self.page.messages if m["id"] == msg["id"]), None)
 
+    def test_edit_only_reuses_credentials_on_same_endpoint(self):
+        self.send(id=2, type="commands", printer=self.pid, enabled=True)
+        fields = {
+            "type": "save",
+            "printer": self.pid,
+            "name": "Lab",
+            "host": "",
+            "serial": "",
+            "code": "",
+            "record": {"host": "10.0.2.1", "name": "Other"},
+        }
+        result = self.send(id=3, **fields)["result"]
+        self.assertEqual(
+            result["printers"], [{"id": self.pid, "name": "Lab", "commands": True}]
+        )
+        printer = self.page.selected({"printer": self.pid})
+        self.assertEqual(
+            (printer["host"], printer["serial"], printer["code"]),
+            ("10.1.2.3", "SERIAL", "SECRET"),
+        )
+        for rid, change in enumerate(
+            (
+                {"host": "10.1.2.4"},
+                {"host": "10.1.2.4", "serial": "OTHER"},
+                {"host": "10.1.2.4", "code": "NEWCODE"},
+                {"serial": "OTHER"},
+                {"printer": "stale"},
+            ),
+            4,
+        ):
+            self.assertEqual(
+                self.send(id=rid, **{**fields, **change})["error"], "settings"
+            )
+        self.assertEqual(self.page.selected({"printer": self.pid}), printer)
+        new = self.send(
+            id=9, **{**fields, "host": "10.1.2.4", "serial": "OTHER", "code": "NEWCODE"}
+        )
+        self.assertFalse(new["result"]["printers"][0]["commands"])
+        self.assertEqual(self.ask.call_args.args, ("10.1.2.4", 8898))
+        self.assertEqual(self.page.selected({"printer": self.pid})["serial"], "OTHER")
+        for private in ("SECRET", "SERIAL", "NEWCODE", "OTHER", "10.1.2.3", "10.1.2.4"):
+            self.assertNotIn(private, str(self.page.messages))
+
+    def test_files_redaction_and_printer_response_codes(self):
+        args = {"printer": self.pid, "type": "files", "retry": True}
+        with patch.object(
+            plugin.core,
+            "files",
+            return_value=[{"name": "SERIAL-10.1.2.3-SECRET.gcode"}],
+        ) as files:
+            result = self.send(id=2, **args)["result"]
+            self.assertEqual(
+                result, [{"name": "[redacted]-[redacted]-[redacted].gcode"}]
+            )
+            self.assertEqual(self.ask.call_args.args, ("10.1.2.3", 8898))
+            self.assertEqual(
+                self.send(id=3, **{**args, "printer": "other"})["error"], "settings"
+            )
+            files.assert_called_once()
+        for rid, (code, error) in enumerate(
+            (
+                (-1, "unsupported"),
+                (-2, "lanMode"),
+                (2, "printerBusy"),
+                (3, "fileMissing"),
+            ),
+            4,
+        ):
+            with patch.object(
+                plugin.core, "files", side_effect=plugin.core.PrinterResponseError(code)
+            ):
+                self.assertEqual(self.send(id=rid, **args)["error"], error)
+
+    def test_project_read_on_gui_thread_only_for_current_printer(self):
+        with (
+            patch.object(plugin.threading, "Thread", side_effect=AssertionError),
+            patch.object(plugin.project, "read", return_value={"slots": []}) as read,
+        ):
+            self.assertEqual(
+                self.send(id=2, type="project", printer=self.pid)["result"],
+                {"slots": []},
+            )
+            self.assertEqual(
+                self.send(id=3, type="project", printer="other")["error"], "settings"
+            )
+            read.assert_called_once()
+            self.assertFalse(self.page.busy.locked())
+
     def test_saved_printer_settings_are_private(self):
         public = self.send(id=2, type="hello")["result"]
         self.assertEqual(

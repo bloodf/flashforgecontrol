@@ -32,6 +32,14 @@ class AuthenticationError(Exception):
     pass
 
 
+class PrinterResponseError(ValueError):
+    """A printer rejected a request for a reason other than credentials."""
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__("Printer rejected request")
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -60,8 +68,20 @@ def request(printer, path, payload=None, opener=None):
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise TypeError("Invalid response")
-        if type(data.get("code")) not in (int, str) or data["code"] not in (0, "0"):
+        code = data.get("code")
+        if type(code) not in (int, str) or str(code) not in (
+            "0",
+            "1",
+            "-1",
+            "-2",
+            "2",
+            "3",
+        ):
+            raise ValueError("Invalid response code")
+        if str(code) == "1":
             raise AuthenticationError("Printer rejected credentials")
+        if str(code) != "0":
+            raise PrinterResponseError(int(code))
         return data
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
@@ -82,6 +102,81 @@ def detail(printer, opener=None):
     if not isinstance(data.get("detail"), dict):
         raise TypeError("Invalid response")
     return data["detail"]
+
+
+MAX_FILES = 512
+
+
+def files(printer, opener=None):
+    """List stored print files, with optional AD5X metadata and no file operations."""
+    data = request(printer, "gcodeList", opener=opener)
+    names = data.get("gcodeList")
+    details = data.get("gcodeListDetail", [])
+    if names is None and "gcodeListDetail" in data and isinstance(details, list):
+        names = [
+            item.get("gcodeFileName") if isinstance(item, dict) else None
+            for item in details
+        ]
+    if not isinstance(names, list) or len(names) > MAX_FILES:
+        raise ValueError("Invalid file list")
+    if not isinstance(details, list) or len(details) > MAX_FILES:
+        raise ValueError("Invalid file metadata")
+    seen = set()
+    result = []
+    for name in names:
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(name) > 255
+            or name in (".", "..")
+            or "/" in name
+            or "\\" in name
+            or any(ord(c) < 32 or ord(c) == 127 for c in name)
+            or name in seen
+        ):
+            raise ValueError("Invalid filename")
+        seen.add(name)
+        result.append(
+            {
+                "name": name,
+                "printing_time": None,
+                "filament_weight": None,
+                "tool_count": None,
+                "uses_station": None,
+            }
+        )
+    index = {entry["name"]: entry for entry in result}
+    metadata_seen = set()
+    for item in details:
+        if not isinstance(item, dict) or not isinstance(item.get("gcodeFileName"), str):
+            raise TypeError("Invalid file metadata")
+        name = item["gcodeFileName"]
+        if name not in index or name in metadata_seen:
+            raise ValueError("Invalid file metadata")
+        metadata_seen.add(name)
+        entry = index[name]
+        for source, target, maximum in (
+            ("printingTime", "printing_time", 315360000),
+            ("totalFilamentWeight", "filament_weight", 1000000),
+            ("gcodeToolCnt", "tool_count", 16),
+        ):
+            value = item.get(source)
+            if value is None:
+                continue
+            if (
+                type(value) not in (int, float)
+                or not math.isfinite(value)
+                or value < 0
+                or value > maximum
+                or (source == "gcodeToolCnt" and (type(value) is not int))
+            ):
+                raise ValueError("Invalid file metadata")
+            entry[target] = value
+        station = item.get("useMatlStation")
+        if station is not None and type(station) is not bool:
+            raise ValueError("Invalid file metadata")
+        entry["uses_station"] = station
+    return result
 
 
 def control(printer, action, opener=None):
@@ -204,43 +299,84 @@ def report(d):
     )
     slots = []
     infos = station.get("slotInfos")
+    # Duplicate IDs conflict: omit all observations for that ID instead of
+    # picking a winner. Do not turn a malformed station list into a fallback.
     if isinstance(infos, list):
-        for item in infos[:16]:
+        by_id = {}
+        for item in infos:
             if not isinstance(item, dict):
                 continue
-            sid = num(item.get("slotId"))
-            if sid is None or sid != int(sid) or not 1 <= sid <= 16:
+            sid = item.get("slotId")
+            if type(sid) is not int or not 1 <= sid <= 16:
                 continue
-            color = str(item.get("materialColor") or "")
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            if sid in by_id:
+                by_id[sid] = None
+            else:
+                by_id[sid] = item
+        current = station.get("currentSlot")
+        current = current if type(current) is int and 1 <= current <= 16 else None
+        for sid, item in by_id.items():
+            if item is None:
+                continue
+            present = item.get("hasFilament")
+            if present is not None and type(present) is not bool:
+                continue
+            empty = present is False
+            material = item.get("materialName")
+            material = material[:32] if isinstance(material, str) and not empty else ""
+            color = item.get("materialColor")
+            if (
+                empty
+                or not isinstance(color, str)
+                or not re.fullmatch(r"#[0-9a-fA-F]{6}", color)
+            ):
                 color = ""
             slots.append(
                 {
-                    "id": int(sid),
-                    "material": str(item.get("materialName") or "")[:32]
-                    if item.get("hasFilament") is not False
-                    else "",
+                    "id": sid,
+                    "material": material,
                     "color": color,
-                    "active": sid == station.get("currentSlot"),
+                    "active": not empty and sid == current,
                 }
             )
-    if not slots:
-        material = text("rightFilamentType", 32) or text("leftFilamentType", 32)
-        if material:
-            slots = [
-                {
-                    "id": 1,
-                    "material": material.split(";")[0],
-                    "color": "",
-                    "active": False,
-                }
-            ]
+    else:
+        # Legacy fields have no documented tool-to-slot mapping. Only use a
+        # single unambiguous value for a single-nozzle (or unspecified) device.
+        count = d.get("nozzleCnt")
+        if count is None or (type(count) is int and count == 1):
+            right, left = d.get("rightFilamentType"), d.get("leftFilamentType")
+            candidates = [v for v in (right, left) if isinstance(v, str) and v]
+            if (
+                candidates
+                and all(v == candidates[0] for v in candidates)
+                and ";" not in candidates[0]
+            ):
+                slots = [
+                    {
+                        "id": 1,
+                        "material": candidates[0][:32],
+                        "color": "",
+                        "active": False,
+                    }
+                ]
     # Only fields independently named in public API references are exposed.
     temps = []
     currents, targets = d.get("nozzleTemps"), d.get("nozzleTargetTemps")
-    if isinstance(currents, list):
-        for i, value in enumerate(currents[:4]):
-            c = num(value)
+    has_arrays = isinstance(currents, list) or isinstance(targets, list)
+    if has_arrays:
+        count = min(
+            4,
+            max(
+                len(currents) if isinstance(currents, list) else 0,
+                len(targets) if isinstance(targets, list) else 0,
+            ),
+        )
+        for i in range(count):
+            c = (
+                num(currents[i])
+                if isinstance(currents, list) and i < len(currents)
+                else None
+            )
             target = (
                 num(targets[i])
                 if isinstance(targets, list) and i < len(targets)
@@ -252,7 +388,7 @@ def report(d):
         ("Bed", "platTemp", "platTargetTemp"),
         ("Chamber", "chamberTemp", "chamberTargetTemp"),
     ]
-    if not temps:
+    if not has_arrays and not (type(d.get("nozzleCnt")) is int and d["nozzleCnt"] > 1):
         fields += [
             ("Nozzle", "rightTemp", "rightTargetTemp"),
             ("Left nozzle", "leftTemp", "leftTargetTemp"),
@@ -270,6 +406,9 @@ def report(d):
         "layer": num(d.get("printLayer")),
         "layers": num(d.get("targetPrintLayer")),
         "remaining": num(d.get("estimatedTime")),
+        "elapsed": num(d.get("printDuration")),
+        "nozzle_model": text("nozzleModel", 80),
+        "disk_remaining": num(d.get("remainingDiskSpace")),
         "error": text("errorCode", 64),
         "slots": slots,
         "temperatures": temps,
