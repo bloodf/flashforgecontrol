@@ -79,6 +79,10 @@ When a slot shows a spool, the Device agent can report a Spooler preset as the t
 
 A missing or incompatible preset leaves only that slot generic. The Materials card can still show its spool. If the UI cannot read the collection or identify the system root, all slots keep generic profiles.
 
+Before delivering a queued status, the agent checks the slot against Spooler's current in-memory stock. A different spool or filament at A2, for example, leaves A2 generic until the next refresh. Other confirmed slots keep their IDs. An expired stock reading or a change of Spooler session or source generation invalidates all pending links.
+
+Spooler v0.48.5 replaces `profiles.json` when its map changes. The worker reads the contents. The UI checks only the file metadata, including file identity, size and timestamps. A missing or changed file invalidates the entire queued map, even if the preset names stayed the same. The next refresh reads the new map without a reconnect or `pushall`. This check cannot detect a rewrite that preserves all observed metadata or a change made after the final check.
+
 The agent also queues one printer preset read at a time to detect changes at the same address without a new connection or `pushall`. A delayed status can show generic profiles while the next refresh picks up the new nozzle. Reconnecting or unloading discards pending callbacks. On older hosts without a UI queue, the agent can only refresh the printer preset on connection or `pushall`. It uses Spooler's map without checking the live filament collection. Reconnect after changing presets on these hosts.
 
 Spooler names a printer by its model alone when it knows only one preset of that model. That label does not identify the nozzle, so it is not accepted. In that case, and in every other case without this proof, the tray keeps the generic Orca filament profile it had before. Always review the proposed presets before slicing.

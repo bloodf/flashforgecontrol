@@ -390,17 +390,20 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                         return
                     if name == "status" or (name == "connection" and args[0] == 0):
                         device = self._target
-                        if device is None or not self._current(device, generation):
+                        devices = self._devices()
+                        if device is None or not self._current(device, generation, devices):
                             return
                     fn = self._callbacks.get(name)
                     if fn is None:
                         return
                     if trays is not None:
-                        view, candidates = trays
+                        view, pending = trays
                         if queue is None:
-                            links = {sid: fid for sid, (_, _, fid) in candidates.items()}
+                            links = {sid: fid for sid, (_, _, fid) in pending[0].items()}
                         else:
-                            links = _confirmed_ids(device, view, candidates)
+                            names = [spools.name_key(d["name"]) for d in devices.values() if d["id"] != device["id"]]
+                            candidates = spools.current_presets(self._stock, device["name"], names, view, pending)
+                            links = _confirmed_ids(device, view, candidates) if candidates else {}
                         if links:
                             fn(args[0], _status(device, view, links))
                             return
@@ -559,7 +562,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     if not self._current(device, generation):
                         continue
                     status = _status(device, view)
-                    candidates = self._links(device, view, generation)
+                    pending = self._links(device, view, generation)
                 except _PROBE_ERRORS:
                     if connected is not False:
                         self._emit(
@@ -576,7 +579,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     if connected is not True:
                         self._emit(generation, "connection", 0, dev_id, "")
                     connected = True
-                    self._emit(generation, "status", dev_id, status, trays=(view, candidates) if candidates else None)
+                    self._emit(generation, "status", dev_id, status, trays=(view, pending) if pending else None)
                 self._wake.wait(3)
 
         def _ask_preset(self, generation, device):
@@ -613,20 +616,22 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                         self._preset_asked = None
 
         def _links(self, device, view, generation):
-            # Read-only: Spooler's stock and profiles.json; {} keeps the generic profiles.
+            # Read-only: Spooler's stock and profiles.json; None keeps the generic profiles.
             with self._lock:
                 reader, preset = self._stock, self._preset
                 if generation != self._generation:
-                    return {}
+                    return None
             try:
                 label = _spooler_label(preset, view)
                 if reader is None or label is None:
-                    return {}
+                    return None
                 names = [spools.name_key(d["name"]) for d in self._devices().values() if d["id"] != device["id"]]
                 result = spools.read(reader, device["name"], names, view)
-                return spools.tray_presets(result, spools.read_profiles(self._folder, result.get("started")), label)
+                profiles, revision = spools.profile_snapshot(self._folder, result.get("started"))
+                candidates = spools.tray_presets(result, profiles, label)
+                return (candidates, result, revision) if candidates else None
             except Exception:  # noqa: BLE001 - optional profiles must never stop status updates
-                return {}
+                return None
 
         def _job_target(self, params):
             if params.connection_type != "lan":
@@ -642,12 +647,12 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                 return None
             return device, generation
 
-        def _current(self, device, generation):
+        def _current(self, device, generation, devices=None):
             with self._lock:
                 return (
                     self._generation == generation
                     and self._target == device
-                    and self._lookup(self._selected, self._devices()) == device
+                    and self._lookup(self._selected, devices if devices is not None else self._devices()) == device
                 )
 
         def _unsupported(self, *args):

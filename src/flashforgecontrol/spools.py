@@ -352,9 +352,13 @@ def panel(result, printer):
 
 # --- Spooler's profiles.json, for the Device tab's tray_info_idx -----------------------------------------------------
 
-def read_profiles(storage, started):
+def _stamp(info):
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def profile_snapshot(storage, started):
     """Spooler's <OrcaSlicer data folder>/spooler/profiles.json version 1 when written during the running Spooler
-    session, else None. Nothing else there is read.
+    session, plus the identity of the file read. Nothing else there is read.
 
     started: the session start from Spooler's mesh entry (time.time()). Spooler writes "updated" as
     int(time.time()), so the comparison is in whole seconds: a file written in the second the session started
@@ -363,23 +367,50 @@ def read_profiles(storage, started):
     root = _mesh.data_root(str(storage)) if storage else ""
     started = _num(started)
     if not root or started is None:
-        return None
+        return None, None
     path = os.path.join(root, SPOOLER, PROFILES_FILE)
     try:
         info = os.lstat(path)
         if not stat.S_ISREG(info.st_mode) or info.st_size > PROFILES_MAX:
-            return None
+            return None, None
+        stamp = _stamp(info)
         with open(path, encoding="utf-8") as f:
             data = json.loads(f.read(PROFILES_MAX + 1))
+        if _stamp(os.lstat(path)) != stamp:
+            return None, None
     except (OSError, ValueError, RecursionError):
-        return None
+        return None, None
     if (not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1
             or not isinstance(data.get("filaments"), dict) or not isinstance(data.get("ids"), dict)):
-        return None
+        return None, None
     updated = _num(data.get("updated"))
     if updated is None or updated < int(started):
-        return None
-    return data
+        return None, None
+    return data, (path, stamp)
+
+
+def read_profiles(storage, started):
+    return profile_snapshot(storage, started)[0]
+
+
+def current_presets(reader, card, names, view, pending):
+    """Recheck each queued slot in memory. Only stat the map here, never open or parse it on the UI thread."""
+    candidates, previous, (path, stamp) = pending
+    try:
+        snap = reader.snapshot()
+        current = associate(card, names, view, snap, time.time())
+        if (current["key"] != previous["key"] or snap.get("started") != previous["started"]
+                or _stamp(os.lstat(path)) != stamp):
+            return {}
+        valid = {}
+        for sid, candidate in candidates.items():
+            before = previous["slots"][sid]["spool"]
+            now = current["slots"].get(sid, {}).get("spool")
+            if now and (now["id"], now["filament_id"]) == (before["id"], before["filament_id"]):
+                valid[sid] = candidate
+        return valid
+    except Exception:  # noqa: BLE001 - losing the optional map or stock must not interrupt printer status
+        return {}
 
 
 def first_nozzle(value):

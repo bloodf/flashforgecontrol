@@ -520,23 +520,23 @@ class AgentTests(unittest.TestCase):
                                                 {"id": 7, "filament_id": 3, "name": "Red", "material": "PLA",
                                                  "colour": "F82D29", "remaining": 5.0, "location": "Bench A2"}]}})
         generation = self.agent._generation
-        self.assertEqual(self.agent._links(device, view, generation), {})   # no bound preset: generic
+        self.assertIsNone(self.agent._links(device, view, generation))   # no bound preset: generic
         self.agent._preset = ("Flashforge AD5X", "0.4")
-        self.assertEqual(self.agent._links(device, view, generation),
+        self.assertEqual(self.agent._links(device, view, generation)[0],
                          {2: ("flashforge ad5x 0.4", "_local/spooler/Red", "SPLRED")})
-        self.assertEqual(self.agent._links(device, view, generation + 1), {})
+        self.assertIsNone(self.agent._links(device, view, generation + 1))
         self.agent._preset = ("Flashforge AD5X", "0.6")
-        self.assertEqual(self.agent._links(device, view, generation), {})
+        self.assertIsNone(self.agent._links(device, view, generation))
         self.agent._preset = ("Flashforge AD5X", "0.4")
         # Integration finding c5-previous-session: a profiles.json from before this Spooler session is not proof.
         (data / "spooler" / "profiles.json").write_text(
             json.dumps({**profiles, "updated": int(spooler.started) - 3600}), encoding="utf-8")
-        self.assertEqual(self.agent._links(device, view, generation), {})
+        self.assertIsNone(self.agent._links(device, view, generation))
         (data / "spooler" / "profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
-        self.assertEqual(self.agent._links(device, view, generation),
+        self.assertEqual(self.agent._links(device, view, generation)[0],
                          {2: ("flashforge ad5x 0.4", "_local/spooler/Red", "SPLRED")})
         self.agent.on_unload()
-        self.assertEqual(self.agent._links(device, view, self.agent._generation), {})
+        self.assertIsNone(self.agent._links(device, view, self.agent._generation))
         self.assertNotIn("flashforgecontrol", sys.modules[mesh.REGISTRY].entries)
 
     def spooler_host(self):
@@ -550,6 +550,8 @@ class AgentTests(unittest.TestCase):
         storage = data / "orca_plugins" / "plugin_data" / "flashforgecontrol"
         storage.mkdir(parents=True)
         spooler = mesh.Mesh("spooler", "Spooler", "0.48.5")
+        self.spooler = spooler
+        self.profile_path = data / "spooler" / "profiles.json"
         profiles = {"version": 1, "updated": int(spooler.started),
                     "filaments": {"3": {"Flashforge AD5X 0.4": "_local/spooler/Red@AD5X 0.4",
                                         "Flashforge AD5X 0.6": "_local/spooler/Red@AD5X 0.6"}},
@@ -679,6 +681,62 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.module._confirmed_ids(device, view, candidates), {2: "SPL0000000004"})
         del self.orca.host.preset_bundle().filaments
         self.assertEqual(self.module._confirmed_ids(device, view, candidates), {})
+
+    def test_held_status_rechecks_spool_and_map_on_the_same_root(self):
+        _, _, _, view = self.spooler_host()
+        scheduled = queue.Queue()
+        self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
+        seen = []
+
+        def status(dev_id, raw):
+            trays = json.loads(raw)["print"]["ams"]["ams"][0]["tray"]
+            seen.append([tray["tray_info_idx"] for tray in trays[:2]])
+
+        self.agent.set_on_local_message_fn(status)
+        cap = self.spooler.entry("spooler")["caps"]["spool_source"]
+        cap["rows"].append(dict(cap["rows"][0], id=9, location="Bench A1"))
+        self.spooler.update(caps={"spool_source": cap})
+        profiles = json.loads(self.profile_path.read_text())
+        name = "_local/spooler/Other red"
+        profiles["spools"] = {"8": {"Flashforge AD5X 0.4": name}}
+        profiles["ids"][name] = "SPL0000000008"
+        self.profile_path.write_text(json.dumps(profiles))
+        self.filaments[name] = types.SimpleNamespace(name=name, is_compatible=True, config_value={
+            "compatible_printers": "Flashforge AD5X 0.4 Nozzle"}.get)
+
+        def next_status():
+            self.agent._wake.set()
+            return scheduled.get(timeout=2)
+
+        with patch.object(self.module, "_probe", return_value=view):
+            self.assertEqual(self.connect(), 0)
+            scheduled.get(timeout=2)()  # connection
+            held = scheduled.get(timeout=2)
+            cap["rows"][0]["id"] = 8  # same filament, location, generation and timestamp
+            self.spooler.update(caps={"spool_source": cap})
+            held()
+            with self.subTest(change="stock"):
+                self.assertEqual(seen[-1], ["SPL0000000004", "OFDSrzZ8"])
+            next_status()()
+            self.assertEqual(seen[-1], ["SPL0000000004", "SPL0000000008"])
+
+            held = next_status()
+            profiles["ids"][name] = "SPL0000000018"  # unchanged name, size and updated second
+            tmp = self.profile_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(profiles))
+            tmp.replace(self.profile_path)
+            with patch.object(self.module.spools, "open", create=True) as opened:
+                held()
+                opened.assert_not_called()
+            with self.subTest(change="map"):
+                self.assertEqual(seen[-1][1], "OFDSrzZ8")
+            next_status()()
+            self.assertEqual(seen[-1], ["SPL0000000004", "SPL0000000018"])
+
+            held = next_status()
+            self.spooler.leave()
+            held()
+            self.assertEqual(seen[-1], ["OFDSrzZ8", "OFDSrzZ8"])
 
     def test_nozzle_switch_without_connect_or_pushall_follows_through_the_ui_queue(self):
         # Device contract A1/A4 (2026-12-28): OrcaSlicer switches to another nozzle's preset on the same address
