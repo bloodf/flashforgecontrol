@@ -382,9 +382,14 @@ def read_profiles(storage, started):
     return data
 
 
+def first_nozzle(value):
+    """The first diameter of a preset's nozzle_diameter ("0.4,0.4" or "0.4;0.4"), "" for none."""
+    return re.split(r"[,;]", str(value or ""))[0].strip()
+
+
 def target(model, nozzle):
     """Spooler's printer label for this printer preset: "<model> <nozzle>" (normalized), or None."""
-    nozzle = re.split(r"[,;]", str(nozzle or ""))[0].strip()
+    nozzle = first_nozzle(nozzle)
     model = name_key(model)
     return name_key(model + " " + nozzle) if model and nozzle else None
 

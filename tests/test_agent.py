@@ -159,6 +159,11 @@ class AgentTests(unittest.TestCase):
             )
         )
 
+    @staticmethod
+    def callbacks_only(scheduled):
+        # The host queue as these tests drain it: only the emitted callbacks, not the agent's preset reads.
+        return lambda fn: scheduled.put(fn) if fn.__name__ == "deliver" else None
+
     def job(self, dev_id=FIRST, address="10.8.0.1", project="verify_job"):
         return types.SimpleNamespace(
             dev_id=dev_id,
@@ -411,7 +416,7 @@ class AgentTests(unittest.TestCase):
         scheduled = queue.Queue()
         connection = []
         emitted = []
-        self.agent.set_queue_on_main_fn(scheduled.put)
+        self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
         self.agent.set_on_local_connect_fn(lambda *args: connection.append(args))
         self.agent.set_on_local_message_fn(
             lambda dev_id, raw: emitted.append((dev_id, json.loads(raw)["print"]))
@@ -442,7 +447,7 @@ class AgentTests(unittest.TestCase):
     def test_queued_callbacks_are_dropped_when_saved_credential_changes(self):
         scheduled = queue.Queue()
         emitted = Mock()
-        self.agent.set_queue_on_main_fn(scheduled.put)
+        self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
         self.agent.set_on_local_connect_fn(emitted)
         self.agent.set_on_local_message_fn(emitted)
         with patch.object(self.module, "_probe", return_value=self.view):
@@ -531,6 +536,147 @@ class AgentTests(unittest.TestCase):
         self.agent.on_unload()
         self.assertEqual(self.agent._links(device, view, self.agent._generation), {})
         self.assertNotIn("flashforgecontrol", sys.modules[mesh.REGISTRY].entries)
+
+    def spooler_host(self):
+        """Spooler v0.48.x on the mesh with presets for an AD5X 0.4 and 0.6 (labels with the nozzle), a spool at
+        "Bench A2", a printer on slot 2, and OrcaSlicer's printer presets: two system presets and two user copies of
+        the 0.4 one (one with the nozzle edited to 0.6). Returns (active preset holder, UI thread reads, view)."""
+        mesh = self.module.spools._mesh
+        data = self.folder / "OrcaSlicer"
+        (data / "system").mkdir(parents=True)
+        (data / "spooler").mkdir()
+        storage = data / "orca_plugins" / "plugin_data" / "flashforgecontrol"
+        storage.mkdir(parents=True)
+        spooler = mesh.Mesh("spooler", "Spooler", "0.48.5")
+        profiles = {"version": 1, "updated": int(spooler.started),
+                    "filaments": {"3": {"Flashforge AD5X 0.4": "_local/spooler/Red@AD5X 0.4",
+                                        "Flashforge AD5X 0.6": "_local/spooler/Red@AD5X 0.6"}},
+                    "ids": {"_local/spooler/Red@AD5X 0.4": "SPL0000000004",
+                            "_local/spooler/Red@AD5X 0.6": "SPL0000000006"}}
+        (data / "spooler" / "profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
+        self.agent._folder = storage
+        records = [{"id": FIRST, "name": "Bench", "host": "10.8.0.1", "serial": "s", "code": "c"},
+                   {"id": SECOND, "name": "Desk", "host": "10.8.0.2", "serial": "s", "code": "c"}]
+        self.module.core.save(storage, {"printers": records, "active": FIRST})
+        self.addCleanup(spooler.leave)
+        spooler.join(caps={"spool_source": {"v": 1, "source": "spoolman", "origin": "http://box:7912", "gen": 1,
+                                            "ts": __import__("time").time(), "error": "", "rows": [
+                                                {"id": 7, "filament_id": 3, "name": "Red", "material": "PLA",
+                                                 "colour": "F82D29", "remaining": 5.0, "location": "Bench A2"}]}})
+
+        def preset(name, system, nozzle, inherits=""):
+            fields = {"printer_agent": "flashforgecontrol", "print_host": "http://10.8.0.1:8898",
+                      "printer_model": "Flashforge AD5X", "nozzle_diameter": nozzle, "inherits": inherits}
+            return types.SimpleNamespace(name=name, is_system=system, config_value=fields.get)
+
+        presets = {p.name: p for p in (
+            preset("Flashforge AD5X 0.4 Nozzle", True, "0.4"),
+            preset("Flashforge AD5X 0.6 Nozzle", True, "0.6"),
+            preset("Bench AD5X", False, "0.4", "Flashforge AD5X 0.4 Nozzle"),
+            preset("Bench AD5X edited", False, "0.6,0.6", "Flashforge AD5X 0.4 Nozzle"),
+        )}
+        active = [presets["Flashforge AD5X 0.4 Nozzle"]]
+        reads = []
+
+        def current():
+            reads.append(threading.current_thread())
+            return active[0]
+
+        printers = types.SimpleNamespace(find_preset=presets.get)
+        self.orca.host.preset_bundle = lambda: types.SimpleNamespace(current_printer_preset=current,
+                                                                     printers=printers)
+        raw = {"status": "ready", "model": "AD5X", "hasMatlStation": 1, "matlStationInfo": {
+            "slotCnt": 4, "stateAction": 0, "stateStep": 0, "currentLoadSlot": 0, "slotInfos": [
+                {"slotId": i, "hasFilament": True, "materialName": "PLA", "materialColor": "#F82D29"}
+                for i in (1, 2, 3, 4)]}}
+        view = self.module.core.report(raw)
+        view["model"] = "Flashforge-AD5X"
+        return presets, active, reads, view
+
+    def test_nozzle_switch_without_connect_or_pushall_follows_through_the_ui_queue(self):
+        # Device contract A1/A4 (2026-12-28): OrcaSlicer switches to another nozzle's preset on the same address
+        # without connect_printer and without pushall. Slot 2 must follow, in both directions, from reads on the UI
+        # thread only, and a user copy whose nozzle differs from the system preset it inherits stays generic.
+        presets, active, reads, view = self.spooler_host()
+        scheduled = queue.Queue()
+        slot2 = []
+        self.agent.set_queue_on_main_fn(scheduled.put)
+        self.agent.set_on_local_message_fn(
+            lambda dev_id, raw: slot2.append(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
+
+        def ui_until(expected):
+            # This test thread is the UI thread: it runs what the agent queued, as CallAfter would.
+            deadline = __import__("time").monotonic() + 8
+            while not slot2 or slot2[-1] != expected:
+                left = deadline - __import__("time").monotonic()
+                if left <= 0:
+                    self.fail(f"slot 2 never showed {expected}: {slot2[-5:]}")
+                try:
+                    scheduled.get(timeout=left)()
+                except queue.Empty:
+                    pass
+
+        with patch.object(self.module, "_probe", return_value=view), \
+                patch.object(self.agent, "send_message_to_printer", side_effect=AssertionError("no pushall")):
+            self.assertEqual(self.connect(), 0)
+            ui_until("SPL0000000004")
+            for name, expected in (("Flashforge AD5X 0.6 Nozzle", "SPL0000000006"),
+                                   ("Flashforge AD5X 0.4 Nozzle", "SPL0000000004"),
+                                   ("Bench AD5X edited", "OFDSrzZ8"),
+                                   ("Bench AD5X", "SPL0000000004"),
+                                   ("Flashforge AD5X 0.6 Nozzle", "SPL0000000006")):
+                with self.subTest(preset=name):
+                    active[0] = presets[name]
+                    ui_until(expected)
+        self.assertTrue(reads)
+        self.assertEqual({t is threading.main_thread() for t in reads}, {True})
+
+    def test_preset_reads_never_pile_up_and_late_reads_are_dropped(self):
+        presets, active, reads, view = self.spooler_host()
+        scheduled = queue.Queue()
+        self.agent.set_queue_on_main_fn(scheduled.put)
+        with patch.object(self.module, "_probe", return_value=view):
+            self.assertEqual(self.connect(), 0)
+            held = []
+            # The UI is busy: three worker cycles queue their status, and only one preset read.
+            while sum(fn.__name__ == "deliver" for fn in held) < 6:
+                held.append(scheduled.get(timeout=5))
+                self.agent._wake.set()
+            self.assertEqual([fn.__name__ for fn in held].count("read"), 1)
+            late = next(fn for fn in held if fn.__name__ == "read")
+            # A read queued for the previous connection never changes the new one's preset.
+            self.assertEqual(self.agent.disconnect_printer(), 0)
+            self.assertEqual(self.connect(), 0)
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            active[0] = presets["Flashforge AD5X 0.6 Nozzle"]
+            before = len(reads)
+            late()
+            self.assertEqual(len(reads), before)
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            # The new connection asks again; after unload a read does nothing.
+            fresh = scheduled.get(timeout=5)
+            while fresh.__name__ != "read":
+                fresh = scheduled.get(timeout=5)
+            self.agent.on_unload()
+            before = len(reads)
+            fresh()
+            self.assertEqual(len(reads), before)
+
+    def test_without_a_host_queue_the_worker_never_reads_presets(self):
+        presets, active, reads, view = self.spooler_host()
+        slot2 = queue.Queue()
+        self.agent.set_on_local_message_fn(
+            lambda dev_id, raw: slot2.put(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
+        with patch.object(self.module, "_probe", return_value=view):
+            self.assertEqual(self.connect(), 0)
+            self.assertEqual(slot2.get(timeout=5), "SPL0000000004")
+            active[0] = presets["Flashforge AD5X 0.6 Nozzle"]
+            self.agent._wake.set()
+            self.assertEqual(slot2.get(timeout=5), "SPL0000000004")   # as before: until a pushall or connection
+            self.agent.send_message_to_printer(FIRST, '{"pushing":{"command":"pushall"}}', 0, 0)
+            while (latest := slot2.get(timeout=5)) != "SPL0000000006":
+                self.assertEqual(latest, "SPL0000000004")
+        self.assertEqual({t is threading.main_thread() for t in reads}, {True})
 
     def save_devices(self, credential="private-code"):
         from _flashforgecontrol_isolated import core

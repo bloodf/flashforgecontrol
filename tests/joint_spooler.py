@@ -221,6 +221,50 @@ class JointTests(unittest.TestCase):
         self.assertIsNone(spools.read_profiles(self.storage, second["started"]))
         self.assert_read_only()
 
+    def test_nozzle_labels_agree_with_spoolers_own_printer_scan(self):
+        # Device contract A1/A4 (2026-12-28): Spooler's real target_printers labels presets by the system preset a copy
+        # inherits. Flashforge's preset reading must name the same nozzle, and a copy with an edited nozzle none.
+        def preset(name, system, nozzle, inherits="", host=""):
+            fields = {"printer_agent": "flashforgecontrol" if host else "", "print_host": host, "host_type": "",
+                      "printer_model": "Flashforge AD5X", "nozzle_diameter": nozzle, "inherits": inherits}
+            return types.SimpleNamespace(name=name, is_system=system, is_visible=True, config_value=fields.get,
+                                         is_user=lambda: not system)
+
+        host = "http://192.0.2.1:8898"
+        listed = [preset("Flashforge AD5X 0.4 Nozzle", True, "0.4"), preset("Flashforge AD5X 0.6 Nozzle", True, "0.6"),
+                  preset("Bench AD5X", False, "0.4", "Flashforge AD5X 0.4 Nozzle", host),
+                  preset("Bench AD5X 0.6", False, "0.6", "Flashforge AD5X 0.6 Nozzle", host),
+                  preset("Bench AD5X edited", False, "0.6,0.6", "Flashforge AD5X 0.4 Nozzle", host)]
+        by_name = {p.name: p for p in listed}
+        active = [by_name["Bench AD5X"]]
+        printers = types.SimpleNamespace(size=lambda: len(listed), preset=listed.__getitem__,
+                                         find_preset=by_name.get, selected_preset=lambda: active[0])
+        bundle = types.SimpleNamespace(printers=printers, current_printer_preset=lambda: active[0])
+        targets = sp.filament_profiles.target_printers(bundle)
+        self.assertEqual({t["target"]: t["label"] for t in targets},
+                         {"Flashforge AD5X 0.4 Nozzle": "Flashforge AD5X 0.4",
+                          "Flashforge AD5X 0.6 Nozzle": "Flashforge AD5X 0.6"})
+        self.assertEqual(sp.filament_profiles._root_printer(printers, by_name["Bench AD5X edited"]),
+                         "Flashforge AD5X 0.4 Nozzle")
+        names = {(31, "Flashforge AD5X 0.4 Nozzle"): "Matte Red @Flashforge AD5X 0.4",
+                 (31, "Flashforge AD5X 0.6 Nozzle"): "Matte Red @Flashforge AD5X 0.6"}
+        files = {"Matte Red @Flashforge AD5X 0.4.json": {"filament_id": "SPLRED04"},
+                 "Matte Red @Flashforge AD5X 0.6.json": {"filament_id": "SPLRED06"}}
+        sp.publish_profiles(names, targets, files)
+        self.spooler_reads()
+        result = self.ours()
+        profiles = spools.read_profiles(self.storage, result["started"])
+        view = {**self.view, "model": "Flashforge-AD5X"}
+        device = {"id": "1" * 32, "host": "192.0.2.1"}
+        with mock.patch.object(orca, "host", types.SimpleNamespace(preset_bundle=lambda: bundle), create=True):
+            for name, expected in (("Bench AD5X", {2: "SPLRED04"}), ("Bench AD5X 0.6", {2: "SPLRED06"}),
+                                   ("Bench AD5X edited", {}), ("Bench AD5X", {2: "SPLRED04"})):
+                with self.subTest(preset=name):
+                    active[0] = by_name[name]
+                    label = agent._spooler_label(agent._preset_model(device), view)
+                    self.assertEqual(spools.tray_ids(result, profiles, label), expected)
+        self.assert_read_only()
+
     def test_spooler_and_flashforge_reloads_leave_nothing_behind(self):
         self.spooler_reads()
         first = self.ours()

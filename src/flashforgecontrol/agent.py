@@ -156,14 +156,36 @@ def _probe(device):
     return view
 
 
+def _root_printer(bundle, preset):
+    """The system printer preset `preset` inherits from, or None when there is none or the host does not say.
+
+    Adapted 2026-12-28 by bloodf from Spooler plugin/spooler/filament_profiles.py _root_printer at v0.48.5
+    (https://github.com/bloodf/spooler), GPL-3.0-only, Copyright (C) 2026 Dan J Moore, Copyright (C) 2026 Heitor Ramon
+    Ribeiro and Spooler contributors: the same walk up "inherits", so both sides name the same system preset."""
+    seen = set()
+    while preset is not None and getattr(preset, "is_system", None) is False and preset.name not in seen:
+        seen.add(preset.name)
+        parent = str(preset.config_value("inherits") or "").strip()
+        preset = bundle.printers.find_preset(parent) if parent else None
+    return preset if preset is not None and getattr(preset, "is_system", None) is True else None
+
+
 def _preset_model(device):
-    """(printer_model, nozzle_diameter) of OrcaSlicer's selected printer preset when it is bound to this device."""
+    """(printer_model, nozzle_diameter) of OrcaSlicer's selected printer preset when it is bound to this device.
+
+    None as well for a copy whose nozzle differs from the system preset it inherits: Spooler labels its presets by that
+    system preset and OrcaSlicer counts them compatible with the copy, so neither nozzle is proven."""
     endpoint = _preset_endpoint()
     if not endpoint or endpoint not in (device["host"], f"{device['host']}:{device.get('port', 8898)}"):
         return None
     try:
-        preset = orca.host.preset_bundle().current_printer_preset()
-        return preset.config_value("printer_model"), preset.config_value("nozzle_diameter")
+        bundle = orca.host.preset_bundle()
+        preset = bundle.current_printer_preset()
+        nozzle = preset.config_value("nozzle_diameter")
+        root = _root_printer(bundle, preset)
+        if root is not None and spools.first_nozzle(root.config_value("nozzle_diameter")) != spools.first_nozzle(nozzle):
+            return None
+        return preset.config_value("printer_model"), nozzle
     except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
 
@@ -244,6 +266,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             self._callbacks = {}
             self._stock = None
             self._preset = None
+            self._preset_asked = None   # generation of the preset read waiting on the UI thread
 
         def get_name(self):
             return "Flashforge Control LAN"
@@ -479,6 +502,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                         generation = self._generation
                         connected = None
                     dev_id = self._selected
+                self._ask_preset(generation, device)
                 if self._lookup(dev_id, self._devices()) != device:
                     self._emit(
                         generation, "connection", 2 if connected else 1, dev_id, ""
@@ -510,6 +534,39 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     connected = True
                     self._emit(generation, "status", dev_id, status)
                 self._wake.wait(3)
+
+        def _ask_preset(self, generation, device):
+            # OrcaSlicer may switch to another nozzle's preset on the same address without connect_printer or pushall
+            # (GUI_App::switch_printer_agent). Read the active preset again each cycle on the UI thread, through the
+            # host's queue. One read at a time per connection: a slow UI never piles up reads. Without a queue the
+            # preset is read only on connect_printer and pushall, as before (never from this worker thread).
+            with self._lock:
+                fn = self._callbacks.get("queue")
+                if fn is None or self._closed or self._preset_asked == generation or generation != self._generation:
+                    return
+                self._preset_asked = generation
+
+            def read():
+                try:
+                    with self._lock:
+                        if self._closed or generation != self._generation:
+                            return
+                    preset = _preset_model(device)
+                    with self._lock:
+                        if not self._closed and generation == self._generation and preset != self._preset:
+                            self._preset = preset
+                            self._wake.set()
+                finally:
+                    with self._lock:
+                        if self._preset_asked == generation:
+                            self._preset_asked = None
+
+            try:
+                fn(read)
+            except (RuntimeError, TypeError, ValueError):
+                with self._lock:
+                    if self._preset_asked == generation:
+                        self._preset_asked = None
 
         def _links(self, device, view, generation):
             # Read-only: Spooler's stock and profiles.json; {} keeps the generic profiles.

@@ -105,7 +105,7 @@ Cada plugin funciona sozinho. Flashforge Control e Creality Control estão dispo
 ## Créditos da integração com o Spooler
 
 - [Orca UI Foundation](https://github.com/bloodf/orca-ui-foundation) v6.1.1: o mesh de plugins vai sem alterações e o cálculo de diferença de cor foi copiado, ambos sob a licença MIT.
-- [Kobra Control](https://github.com/bloodf/kobracontrol) e [U1 Control](https://github.com/bloodf/u1control), do bloodf: os leitores do estoque do Spooler foram adaptados. [Creality Control](https://github.com/bloodf/crealitycontrol), do bloodf: a conferência da sessão do Spooler e a releitura do preset a cada `pushall` foram adaptadas para a aba Dispositivo. [Spooler](https://github.com/bloodf/spooler), de Dan J Moore, Heitor Ramon Ribeiro e colaboradores: os formatos publicados são lidos sem alteração.
+- [Kobra Control](https://github.com/bloodf/kobracontrol) e [U1 Control](https://github.com/bloodf/u1control), do bloodf: os leitores do estoque do Spooler foram adaptados. [Creality Control](https://github.com/bloodf/crealitycontrol), do bloodf: a conferência da sessão do Spooler e a releitura do preset a cada `pushall` foram adaptadas para a aba Dispositivo. [Spooler](https://github.com/bloodf/spooler), de Dan J Moore, Heitor Ramon Ribeiro e colaboradores: os formatos publicados são lidos sem alteração, e a busca do preset de sistema de origem de um preset foi adaptada para a aba Dispositivo.
 - [copersdann/flashforge-ifs-orca](https://github.com/copersdann/flashforge-ifs-orca), de copersdann (MIT): o texto das etapas da estação foi adaptado para explicar leituras retidas.
 
 ## Licença e autoria
