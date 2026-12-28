@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Flashforge Control</title>
+  <defs>
+    <linearGradient id="forge" x2=".82" y2="1">
+      <stop stop-color="#ef790b"/>
+      <stop offset="1" stop-color="#bf370a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="82" fill="url(#forge)"/>
+  <g fill="none" stroke="white" stroke-width="25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M199 125H102v86l72 72M324 125h86v86l-72 72"/>
+    <path d="M270 96l-81 123h67l-22 102 92-139h-69z" fill="white" stroke-width="15"/>
+    <path d="M106 393h300M175 343h-30l-39 50m231-50h30l39 50"/>
+  </g>
+</svg>

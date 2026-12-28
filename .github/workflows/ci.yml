@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check for private details
+        run: sh scripts/check-privacy.sh
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Build the offline dashboard
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Verify the committed page
+        run: git diff --exit-code -- src/flashforgecontrol/index.html
+      - name: Build and test with simulated printers
+        run: |
+          test -x "$CHROME_PATH"
+          python3 scripts/build.py
+          python3 -m unittest discover -s tests -v
