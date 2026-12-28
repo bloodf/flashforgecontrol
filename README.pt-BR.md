@@ -40,11 +40,15 @@ O painel usa a API HTTP local na porta 8898 das famílias Adventurer 5M e 5M Pro
 
 Para mudar o nome, use **Editar impressora**. Deixe os campos de conexão vazios para manter o endereço e as credenciais. Se trocar de máquina ou alterar o código, ative os comandos de novo.
 
+Para firmware modificado, escolha **Moonraker / Z-Mod (somente leitura)** ao adicionar a impressora. Informe o IPv4 privado e a porta do Moonraker. Esse modo consulta o Klipper e até 16 posições do Z-Mod. Não oferece câmera, arquivos ou comandos. Veja os [limites da conexão e dos slots](docs/moonraker.md).
+
 ## Acompanhar a impressão
 
 - Confira a camada, o tempo decorrido, a estimativa restante e as temperaturas de cada ferramenta. O gráfico guarda até 30 minutos de leituras com o painel ativo.
-- Use **Listar arquivos** para pesquisar os nomes salvos na impressora. Alguns modelos informam a duração estimada, o peso do filamento, a quantidade de ferramentas e o uso da estação. A lista é somente para leitura.
-- Use **Ler filamentos do projeto** para comparar os materiais e as cores do OrcaSlicer com os da estação. Repita após mudar o projeto. O plugin preserva os perfis e a atribuição dos slots. [Detalhes da comparação](docs/project.md).
+- A **Previsão de término** usa o horário local e mostra a data quando a impressão passa da meia-noite. Ela desaparece se a leitura expirar ou a impressão parar.
+- O firmware original também pode informar o estado da porta, da luz da câmara e a velocidade. O painel não presume a unidade da velocidade nem deduz o bico ativo pelo slot de filamento.
+- Com o firmware original, use **Listar arquivos** para pesquisar os nomes salvos na impressora. Alguns modelos informam a duração estimada, o peso do filamento, a quantidade de ferramentas e o uso da estação. A lista é somente para leitura.
+- Use **Ler filamentos do projeto** para ver todas as posições da estação com material e cor RGB idênticos aos do projeto. Repita após mudar o projeto. O plugin preserva os perfis e a atribuição dos slots. [Detalhes da comparação](docs/project.md).
 
 ## Aba Dispositivo
 
@@ -52,9 +56,10 @@ O painel funciona de forma independente, com temas claro e escuro. Se você só 
 
 Para usar a aba **Dispositivo** no OrcaSlicer 2.5.4, siga estas etapas.
 
-1. Em **Preferências**, abra **Desenvolvedor** e procure **Recursos Experimentais**. A opção **Usar agentes de impressora em vez de hosts de impressão** muda o envio para todas as impressoras, exceto as da Bambu Lab. Ative-a somente se quiser essa mudança.
-2. Edite uma cópia do perfil da impressora no modo avançado. Em **Informações básicas**, na seção **Avançado**, abra **Agente de Impressora** e escolha **Flashforge Control LAN**. Salve a cópia.
-3. Selecione a impressora em **Dispositivo**. Confira se o nome é o mesmo no painel do plugin e nessa aba. Para desfazer o teste, volte ao perfil original e restaure a opção anterior em **Preferências**.
+1. Antes de ativar os agentes, selecione uma cópia do perfil e abra **Conexão**. Em **Impressora Física**, preencha **Nome do host, IP ou URL** com o IPv4 privado e a porta salvos no plugin (`IP:porta`). Use `8898` com o firmware original ou a porta salva do Moonraker (normalmente `7125`). Salve a cópia. Pule esta etapa se a impressora já estiver vinculada a este agente.
+2. Em **Preferências**, abra **Desenvolvedor** e procure **Recursos Experimentais**. A opção **Usar agentes de impressora em vez de hosts de impressão** muda o envio para todas as impressoras, exceto as da Bambu Lab. Ative-a somente se quiser essa mudança.
+3. Edite a cópia no modo avançado. Em **Informações básicas**, na seção **Avançado**, abra **Agente de Impressora** e escolha **Flashforge Control LAN**. Salve a cópia.
+4. Selecione a impressora em **Dispositivo**. O OrcaSlicer pode mostrar o endereço no lugar do nome. Confira o IP e a porta no painel do plugin. Para desfazer o teste, volte ao perfil original e restaure a opção anterior em **Preferências**.
 
 O plugin não varre a rede, altera perfis, envia arquivos nem inicia impressões. Veja a [comparação com outros plugins](docs/device.md) e os [limites por firmware](docs/compatibility.md).
 
@@ -64,9 +69,13 @@ O agente informa os slots do IFS da AD5X ou da estação de materiais da série 
 
 **Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. Ocultar a página ou trocar de trabalho desativa essa opção.
 
+Com o firmware original, marque **Prévia mais frequente (a cada 5 segundos)** para reduzir o intervalo de 15 segundos. Selecione **Ampliar prévia da câmera** e pressione Escape para voltar. O painel consulta a impressora depois de cada imagem. A prévia manual mostra a hora da leitura e expira após 30 segundos. Durante a impressão ou pausa, a verificação exige o nome do arquivo e o tempo decorrido. Se a leitura falhar, a atualização automática para.
+
 ## Comandos e segurança
 
 Pausa, retomada e cancelamento começam desativados. Em **Controles da impressora**, marque **Ativar comandos para esta impressora** apenas quando puder conferir a máquina. Confirme o nome, o arquivo e o estado. A confirmação vale uma vez por 30 segundos. O plugin consulta a impressora de novo e recusa a operação se a máquina, o modelo, o arquivo ou o estado mudarem. Também recusa se faltarem os contadores de duração e progresso ou se algum deles diminuir.
+
+Quando a impressora informar o estado da iluminação, use **Ligar luz da câmara** ou **Desligar luz da câmara**. Confirme a impressora e o estado da luz em até 30 segundos. O plugin verifica o estado antes de enviar o comando e confere o resultado depois. Se o estado não mudar, verifique a impressora antes de tentar de novo.
 
 A API usa `jobID` vazio. Um trabalho pode mudar depois da última consulta. Dados antigos ou uma nova impressão do mesmo arquivo com contadores já iguais ou maiores podem passar despercebidos. Não há repetição automática. Se a resposta for incerta, confira a impressora antes de tentar novamente.
 

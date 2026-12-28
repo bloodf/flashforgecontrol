@@ -33,5 +33,14 @@ class PageTests(unittest.TestCase):
         self.assertIn("Offline Chrome passed", done.stdout)
 
 
+    def test_moonraker_dashboard(self):
+        done = subprocess.run(
+            ["node", "test-moonraker-page.mjs"], cwd=ROOT / "ui",
+            capture_output=True, text=True, timeout=45, check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Moonraker page passed", done.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

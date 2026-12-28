@@ -183,6 +183,37 @@ class HostTests(unittest.TestCase):
                 )
             control.assert_called_once()
 
+    def test_light_confirmation_is_one_shot_and_bound_to_current_printer_state(self):
+        detail = {"model": "Creator 5 Pro", "lightStatus": "close"}
+        prepare = {"type": "prepare_command", "printer": self.pid, "action": "light_on"}
+        confirm = {"type": "confirm_command", "printer": self.pid}
+        with (
+            patch.object(plugin.core, "detail", return_value=detail) as read,
+            patch.object(plugin.core, "control") as control,
+        ):
+            self.assertEqual(self.send(id=2, **prepare)["error"], "commandError")
+            read.assert_not_called()
+            self.send(id=3, type="commands", printer=self.pid, enabled=True)
+            for i, change in enumerate((
+                {"lightStatus": "open"}, {"lightStatus": None},
+                {"model": "AD5X"}, {"pid": 41},
+            )):
+                read.return_value = detail
+                ticket = self.send(id=4+i*2, **prepare)["result"]
+                self.assertIs(ticket["light"], False)
+                self.assertNotIn("file", ticket)
+                read.return_value = {**detail, **change}
+                reply = self.send(id=5+i*2, token=ticket["token"], **confirm)
+                self.assertEqual(reply["error"], "commandError")
+            read.return_value = {**detail, "model": "Other"}
+            self.assertEqual(self.send(id=12, **prepare)["error"], "commandError")
+            control.assert_not_called()
+            read.return_value = detail
+            token = self.send(id=13, **prepare)["result"]["token"]
+            self.assertTrue(self.send(id=14, token=token, **confirm)["result"]["sent"])
+            self.assertEqual(self.send(id=15, token=token, **confirm)["error"], "commandError")
+            control.assert_called_once_with(self.page.config["printers"][0], "light_on")
+
     def test_confirmation_replay_and_changed_job(self):
         self.send(id=2, type="commands", printer=self.pid, enabled=True)
         with (
@@ -340,6 +371,29 @@ class HostTests(unittest.TestCase):
         self.assertEqual(page.messages[-1]["error"], "storage")
         self.assertEqual(path.read_text(), "{broken")
 
+
+    def test_explicit_readonly_profile(self):
+        response = self.send(id=101, type='save', name='Moon', host='10.1.2.4', kind='moonraker', port=7125)
+        pid = response['result']['active']
+        self.ask.assert_called_with('10.1.2.4', 7125)
+        self.assertEqual(self.page.selected({'printer': pid})['kind'], 'moonraker')
+        self.assertEqual(self.send(id=102, type='commands', printer=pid, enabled=True)['error'], 'settings')
+        with patch.object(plugin.moonraker, 'read', return_value={'status': 'printing', 'file': '10.1.2.4.gcode'}) as read:
+            result = self.send(id=103, type='refresh', printer=pid, retry=True)['result']
+            self.assertEqual(result['file'], '[redacted].gcode')
+            read.assert_called_once()
+        for rid, kind in enumerate(('files', 'camera', 'prepare_command', 'confirm_command'), 104):
+            self.assertIn('error', self.send(id=rid, type=kind, printer=pid, retry=True))
+        self.assertEqual(self.send(id=109, type='save', printer=pid, name='Changed', host='', serial='x', code='y')['error'], 'settings')
+        with patch.object(plugin.moonraker, "read", side_effect=plugin.moonraker.AccessDenied):
+            self.assertEqual(self.send(id=110, type="refresh", printer=pid)["error"], "moonDenied")
+        self.send(id=111, type="save", printer=pid, kind="moonraker", name="Changed",
+                  host="", port=7126, serial="unused", code="unused")
+        self.ask.assert_called_with("10.1.2.4", 7126)
+        self.assertEqual(self.page.selected({"printer": pid}), {
+            "id": pid, "kind": "moonraker", "name": "Changed", "host": "10.1.2.4",
+            "port": 7126, "commands": False,
+        })
 
 if __name__ == "__main__":
     unittest.main()

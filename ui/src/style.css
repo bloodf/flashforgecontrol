@@ -54,11 +54,15 @@ p {
   margin-bottom: 28px;
 }
 .brand p,
+.connection,
+.temperature small,
 .hint {
   color: #756e69;
   font-size: 0.84rem;
 }
 .dark .brand p,
+.dark .connection,
+.dark .temperature small,
 .dark .hint {
   color: #aaa29d;
 }
@@ -123,7 +127,6 @@ p {
   align-items: center;
   gap: 7px;
   font-size: 0.8rem;
-  color: #756e69;
 }
 .connection i {
   width: 8px;
@@ -208,7 +211,6 @@ p {
 }
 .temperature small {
   font-weight: 400;
-  color: #888;
 }
 .camera {
   display: block;
@@ -217,6 +219,8 @@ p {
   border-radius: 8px;
   margin: 14px 0;
 }
+.camera-dialog { max-width: min(1000px, calc(100% - 32px)); }
+.camera-large { display: block; width: 100%; max-height: 75vh; object-fit: contain; margin: 14px 0; }
 .cards .hint,
 .settings .hint {
   margin: 14px 0;
@@ -231,6 +235,8 @@ p {
 }
 .slots li {
   display: grid;
+  align-content: start;
+  overflow-wrap: anywhere;
   gap: 8px;
   padding: 14px;
   border: 1px solid #e8e4e0;
@@ -250,9 +256,10 @@ p {
   border-radius: 50%;
   border: 1px solid #999;
 }
-.slots small {
+.slots small:not(.hint) {
   color: #a6532d;
 }
+.dark .slots small:not(.hint) { color: #efa878; }
 .settings .toggle {
   display: flex;
   align-items: center;
@@ -313,7 +320,7 @@ button {
   border: 1px solid transparent;
 }
 .primary {
-  background: #df622d;
+  background: #aa4f26;
   color: #fff;
 }
 .quiet {
@@ -452,6 +459,7 @@ dialog .actions {
 .file-list strong { flex-basis: 100%; min-width: 0; }
 .file-list span { font-size: .8rem; }
 .panel > .hint { margin: 12px 0; }
+.panel > h2 + button { margin-top: 12px; }
 .panel > label.toggle { margin: 14px 0; display: flex; align-items: center; gap: 8px; }
 .panel > label:not(.toggle) { margin-top: 14px; }
 .toolbar-actions { flex-wrap: wrap; }

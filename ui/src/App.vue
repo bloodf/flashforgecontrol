@@ -4,6 +4,11 @@ import TemperatureTrend from "./TemperatureTrend.vue";
 import mark from "../../assets/orca-cloud/flashforgecontrol-tile.svg?inline";
 const strings = {
   en: {
+    connectionType: "Connection type",
+    stockConnection: "Flashforge LAN (8898)",
+    moonConnection: "Moonraker / Z-Mod (read only)",
+    moonPort: "Moonraker port",
+    moonNote: "Read-only status over local HTTP. Use a trusted network. Commands, files and camera are unavailable for this connection.",
     files: "Printer files",
     showFiles: "Load files",
     reloadFiles: "Reload files",
@@ -13,10 +18,17 @@ const strings = {
     readonly: "Read only",
     project: "Project filaments",
     compare: "Read project filaments",
-    projectNote: "These are the slots configured in OrcaSlicer. Compare them with the printer slots before printing.",
+    projectNote: "Compare material and RGB with the loaded spools. Refresh after editing the project. No slot is assigned.",
+    sameFilament: "Same material and RGB",
+    noFilamentMatch: "No confirmed exact match",
+    missingFilamentData: "Insufficient data",
     noProject: "OrcaSlicer did not report project filaments. Open a project and try again.",
     trend: "Recent readings, up to 30 min",
     autoCamera: "Refresh snapshots while visible",
+    fastCamera: "Faster preview (every 5 seconds)",
+    enlargeCamera: "Enlarge camera preview",
+    closeCamera: "Close preview",
+    finishAt: "Estimated finish",
     estimated: "Estimated time",
     filament: "Filament",
     unsupported: "This firmware does not support the request.",
@@ -60,6 +72,7 @@ const strings = {
     connection:
       "Could not reach printer or read its response. Check LAN mode and retry.",
     auth: "Printer rejected serial number or check code.",
+    moonDenied: "Moonraker denied access. This connection does not support API keys. Check access with your network administrator.",
     settingsError: "Could not save settings. Check all fields and try again.",
     unavailable: "OrcaSlicer bridge unavailable.",
     credentials:
@@ -69,6 +82,18 @@ const strings = {
     pause: "Pause",
     resume: "Resume",
     stop: "Cancel print",
+    chamberLight: "Chamber light",
+    lightOn: "On",
+    lightOff: "Off",
+    turnOn: "Turn on chamber light",
+    turnOff: "Turn off chamber light",
+    lightVerified: "The printer reported the requested light state.",
+    lightUnverified: "The printer did not confirm the light change. Check the light before trying again.",
+    door: "Door",
+    doorOpen: "Open",
+    doorClosed: "Closed",
+    speed: "Speed reported by printer",
+    inUse: "In use",
     confirmation: "Confirm this action within 30 seconds",
     confirm: "Send command",
     commandError:
@@ -76,12 +101,13 @@ const strings = {
     chamber: "Chamber",
     camera: "Camera",
     cameraLoad: "Get camera frame",
+    cameraWaiting: "Refresh the printer to check its state. During a print, the camera needs a file name and elapsed time.",
     cameraLoading: "Loading camera…",
     cameraError:
       "Camera unavailable. Check whether this printer has a camera and try again.",
     elapsed: "Elapsed",
     commandsNote:
-      "Commands are off by default. Each action requires confirmation of the current printer and job.",
+      "Commands are off by default. Confirm the selected printer and the current job or light state before sending.",
     lang: "Language",
     theme: "Theme",
     auto: "System",
@@ -122,6 +148,11 @@ const strings = {
     preparing: "Preparing…",
   },
   pt: {
+    connectionType: "Tipo de conexão",
+    stockConnection: "Flashforge LAN (8898)",
+    moonConnection: "Moonraker / Z-Mod (somente leitura)",
+    moonPort: "Porta do Moonraker",
+    moonNote: "Estado em somente leitura por HTTP local. Use uma rede confiável. Comandos, arquivos e câmera não estão disponíveis nesta conexão.",
     files: "Arquivos da impressora",
     showFiles: "Listar arquivos",
     reloadFiles: "Recarregar arquivos",
@@ -131,10 +162,17 @@ const strings = {
     readonly: "Somente leitura",
     project: "Filamentos do projeto",
     compare: "Ler filamentos do projeto",
-    projectNote: "Estes são os slots configurados no OrcaSlicer. Compare com os slots da impressora antes de imprimir.",
+    projectNote: "Compare o material e a cor RGB com as bobinas carregadas. Atualize após editar o projeto. Nenhuma posição é atribuída.",
+    sameFilament: "Mesmo material e RGB",
+    noFilamentMatch: "Nenhuma correspondência exata confirmada",
+    missingFilamentData: "Dados insuficientes",
     noProject: "O OrcaSlicer não informou os filamentos. Abra um projeto e tente novamente.",
     trend: "Leituras recentes, até 30 min",
     autoCamera: "Atualizar imagens com o painel visível",
+    fastCamera: "Prévia mais frequente (a cada 5 segundos)",
+    enlargeCamera: "Ampliar prévia da câmera",
+    closeCamera: "Fechar prévia",
+    finishAt: "Previsão de término",
     estimated: "Tempo estimado",
     filament: "Filamento",
     unsupported: "O firmware não aceita esse pedido.",
@@ -178,6 +216,7 @@ const strings = {
     connection:
       "Não foi possível conectar ou ler a resposta. Confira o modo LAN e tente novamente.",
     auth: "A impressora recusou o número de série ou código de verificação.",
+    moonDenied: "O Moonraker negou o acesso. Esta conexão não aceita chaves de API. Consulte o administrador da rede.",
     settingsError:
       "Não foi possível salvar. Confira os campos e tente novamente.",
     unavailable: "Conexão com OrcaSlicer indisponível.",
@@ -188,6 +227,18 @@ const strings = {
     pause: "Pausar",
     resume: "Retomar",
     stop: "Cancelar impressão",
+    chamberLight: "Luz da câmara",
+    lightOn: "Ligada",
+    lightOff: "Desligada",
+    turnOn: "Ligar luz da câmara",
+    turnOff: "Desligar luz da câmara",
+    lightVerified: "A impressora confirmou o estado solicitado da luz.",
+    lightUnverified: "A impressora não confirmou a mudança. Confira a luz antes de tentar novamente.",
+    door: "Porta",
+    doorOpen: "Aberta",
+    doorClosed: "Fechada",
+    speed: "Velocidade informada pela impressora",
+    inUse: "Em uso",
     confirmation: "Confirme esta ação em até 30 segundos",
     confirm: "Enviar comando",
     commandError:
@@ -195,12 +246,13 @@ const strings = {
     chamber: "Câmara",
     camera: "Câmera",
     cameraLoad: "Obter imagem da câmera",
+    cameraWaiting: "Atualize o estado da impressora. Durante uma impressão, a câmera precisa do nome do arquivo e do tempo decorrido.",
     cameraLoading: "Carregando câmera…",
     cameraError:
       "Câmera indisponível. Confira se esta impressora tem câmera e tente novamente.",
     elapsed: "Decorrido",
     commandsNote:
-      "Comandos ficam desativados por padrão. Cada ação exige confirmação da impressora e do trabalho atuais.",
+      "Os comandos começam desativados. Confirme a impressora selecionada e o trabalho atual ou o estado da luz antes de enviar.",
     lang: "Idioma",
     theme: "Tema",
     auto: "Sistema",
@@ -262,23 +314,65 @@ const ticket = ref(null),
 const form = ref(emptyForm());
 const editingId = ref("");
 const files = ref(null), fileFilter = ref(""), projectSlots = ref(null);
-const autoCamera = ref(false), readingAt = ref(0);
-let cameraGeneration = 0;
+const autoCamera = ref(false), fastCamera = ref(false), readingAt = ref(0), now = ref(Date.now()), cameraDialog = ref(null);
+const capturedAt = ref(0);
+let cameraGeneration = 0, frameExpiry;
 const filteredFiles = computed(() => (files.value || []).filter(f => f.name.toLocaleLowerCase().includes(fileFilter.value.toLocaleLowerCase())));
-function stopCamera() { cameraGeneration++; autoCamera.value = false; frame.value = ""; }
+function stopCamera() {
+  cameraGeneration++;
+  clearTimeout(frameExpiry);
+  autoCamera.value = false;
+  fastCamera.value = false;
+  frame.value = "";
+  capturedAt.value = 0;
+  cameraDialog.value?.close();
+}
+function sameCameraJob(a, b) {
+  const state = a?.status?.toLowerCase();
+  if (!state || state !== b?.status?.toLowerCase() || a.file !== b.file || a.model !== b.model) return false;
+  if (["idle", "standby", "completed", "complete", "finished"].includes(state)) return true;
+  return ["printing", "paused"].includes(state) && !!a.file &&
+    Number.isFinite(a.elapsed) && Number.isFinite(b.elapsed) && b.elapsed >= a.elapsed &&
+    (a.progress == null || (b.progress != null && b.progress >= a.progress));
+}
+const fresh = computed(() => !!readingAt.value && now.value >= readingAt.value && now.value - readingAt.value < 30000);
+const cameraReady = computed(() => fresh.value && sameCameraJob(status.value, status.value));
+const captureTime = computed(() => new Date(capturedAt.value).toLocaleTimeString(language.value === "pt" ? "pt-BR" : "en"));
+function filamentMatch(slot) {
+  const { station, station_count, slots } = status.value || {};
+  const material = slot.material.trim().toUpperCase();
+  if (!fresh.value || !(station || station_count) || !slots?.length ||
+      !material || ["?", "-", "UNKNOWN", "N/A", "NONE"].includes(material) || !slot.color)
+    return t.value.missingFilamentData;
+  const matches = slots.filter(s => s.present === true && s.material.trim().toUpperCase() === material &&
+    s.color.toUpperCase() === slot.color.toUpperCase());
+  if (!matches.length) return t.value.noFilamentMatch;
+  return t.value.sameFilament + " · " + matches.map(s => "#" + s.id).join(", ");
+}
 function hidden() {
   if (document.hidden) {
+    closeConfirm();
     stopCamera();
     readingAt.value = 0;
-  }
+  } else if (!error.value) void refresh();
 }
 function minutes(value) { return Math.round(value / 60) + " " + t.value.minutes; }
 const selected = computed(() =>
   printers.value.find((p) => p.id === active.value),
 );
 const printerState = computed(() => status.value?.status?.toLowerCase() || "");
+const finishTime = computed(() => {
+  const seconds = status.value?.remaining, at = readingAt.value;
+  if (printerState.value !== "printing" || !fresh.value ||
+      !Number.isFinite(seconds) || seconds < 0 || seconds > 315360000) return "";
+  const finish = new Date(at + seconds * 1000), today = new Date(at);
+  const options = {hour: "numeric", minute: "2-digit"};
+  if (finish.toDateString() !== today.toDateString()) Object.assign(options, {year: "numeric", month: "short", day: "numeric"});
+  return new Intl.DateTimeFormat(language.value === "pt" ? "pt-BR" : "en", options).format(finish);
+});
 function stateText(state) {
   const code = state?.toLowerCase();
+  if (code === "standby") return t.value.idle;
   if (["completed", "finished", "complete"].includes(code))
     return t.value.completed;
   return ["printing", "paused", "idle"].includes(code) ? t.value[code] : state;
@@ -294,13 +388,14 @@ function sensorText(label) {
 }
 let seq = 0,
   poll,
+  fastPoll,
   expiry,
   generation = 0,
   disposed = false,
   retryAction = null;
 const pending = new Map();
 function emptyForm() {
-  return { name: "", host: "", serial: "", code: "" };
+  return { name: "", host: "", serial: "", code: "", kind: "flashforge", port: 7125 };
 }
 function request(type, fields = {}) {
   return new Promise((resolve, reject) => {
@@ -367,17 +462,13 @@ async function refresh(retry = false) {
     gen = generation;
   const ok = await execute(async () => {
     try {
+      const requestedAt = Date.now();
       const result = await request("refresh", { printer, retry });
       if (gen !== generation || active.value !== printer) return;
       const previous = status.value;
-      if (previous && (
-        result.file !== previous.file || result.status !== previous.status ||
-        result.model !== previous.model ||
-        (result.elapsed != null && previous.elapsed != null && result.elapsed < previous.elapsed) ||
-        (result.progress != null && previous.progress != null && result.progress < previous.progress)
-      )) stopCamera();
+      if (previous && !sameCameraJob(previous, result)) stopCamera();
       status.value = result;
-      if (!document.hidden) readingAt.value = Date.now();
+      if (!document.hidden) { readingAt.value = requestedAt; now.value = Date.now(); }
     } catch (e) {
       if (gen === generation) clearView();
       throw e;
@@ -402,12 +493,15 @@ function edit(open, existing = false) {
   stopCamera();
   editing.value = open;
   editingId.value = open && existing ? active.value : "";
-  form.value = { ...emptyForm(), name: existing ? selected.value?.name || "" : "" };
+  form.value = { ...emptyForm(), name: existing ? selected.value?.name || "" : "", kind: existing ? selected.value?.kind || "flashforge" : "flashforge", port: existing ? selected.value?.port || 7125 : 7125 };
   error.value = "";
   notice.value = "";
 }
 async function save() {
-  const values = { ...form.value, ...(editingId.value ? { printer: editingId.value } : {}) };
+  const { name, host, kind, port, serial, code } = form.value;
+  const values = { name, host, kind,
+    ...(kind === "moonraker" ? { port: Number(port) } : { serial, code }),
+    ...(editingId.value ? { printer: editingId.value } : {}) };
   const ok = await execute(async () => update(await request("save", values)));
   form.value.serial = "";
   form.value.code = "";
@@ -430,13 +524,24 @@ async function remove() {
 }
 async function camera(retry = true) {
   retryAction = () => camera(true);
-  const printer = active.value,
+  const printer = active.value, job = status.value,
     gen = generation, cameraGen = cameraGeneration;
-  frame.value = "";
+  if (!cameraReady.value || document.hidden) { stopCamera(); return; }
   await execute(async () => {
     const result = await request("camera", { printer, retry: retry === true });
-    if (gen === generation && cameraGen === cameraGeneration && active.value === printer && !document.hidden && (retry === true || autoCamera.value))
+    if (gen !== generation || cameraGen !== cameraGeneration || active.value !== printer || document.hidden) return;
+    const requestedAt = Date.now();
+    const latest = await request("refresh", { printer, retry: false });
+    if (gen !== generation || cameraGen !== cameraGeneration || active.value !== printer || document.hidden) return;
+    if (!sameCameraJob(job, latest)) { stopCamera(); status.value = latest; readingAt.value = requestedAt; now.value = Date.now(); return; }
+    status.value = latest;
+    readingAt.value = requestedAt; now.value = Date.now();
+    if ((retry === true || autoCamera.value) && cameraReady.value) {
+      capturedAt.value = requestedAt;
       frame.value = "data:image/jpeg;base64," + result.jpeg;
+      clearTimeout(frameExpiry);
+      frameExpiry = setTimeout(stopCamera, 30000 - (now.value - requestedAt));
+    }
   });
 }
 async function loadFiles() {
@@ -484,6 +589,7 @@ async function prepare(action) {
     if (gen !== generation || printer !== active.value) return;
     ticket.value = { ...result, printer };
     await nextTick();
+    if (document.hidden) return closeConfirm();
     confirmDialog.value?.showModal();
     expiry = setTimeout(
       () => closeConfirm(true),
@@ -513,7 +619,11 @@ async function sendCommand() {
   });
   if (ok) {
     await refresh();
-    notice.value = t.value.commandSent;
+    if (receipt.printer !== active.value || error.value) return;
+    if (receipt.light != null) {
+      if (status.value?.light === (receipt.action === "light_on")) notice.value = t.value.lightVerified;
+      else error.value = "lightUnverified";
+    } else notice.value = t.value.commandSent;
   }
 }
 function errorText(code) {
@@ -534,13 +644,21 @@ onMounted(() => {
     });
   void load();
   poll = setInterval(() => {
-    if (!document.hidden && !error.value) void refresh();
+    if (!document.hidden && !error.value && !fastCamera.value) void refresh();
   }, 15000);
+  fastPoll = setInterval(() => {
+    now.value = Date.now();
+    if ((!cameraReady.value && (frame.value || autoCamera.value)) ||
+        (frame.value && (now.value < capturedAt.value || now.value - capturedAt.value >= 30000))) stopCamera();
+    if (!document.hidden && !error.value && autoCamera.value && fastCamera.value) void refresh();
+  }, 5000);
 });
 onUnmounted(() => {
   disposed = true;
   document.removeEventListener("visibilitychange", hidden);
   clearInterval(poll);
+  clearInterval(fastPoll);
+  clearTimeout(frameExpiry);
   clearTimeout(expiry);
   form.value = emptyForm();
   for (const p of pending.values()) {
@@ -583,7 +701,7 @@ onUnmounted(() => {
         v-if="
           selected &&
           !editing &&
-          ['permission', 'connection', 'auth'].includes(error)
+          ['permission', 'connection', 'auth', 'moonDenied'].includes(error)
         "
         class="quiet"
         :disabled="busy"
@@ -596,7 +714,8 @@ onUnmounted(() => {
     <form v-if="editing" class="panel form" @submit.prevent="save">
       <p class="eyebrow">FLASHFORGE CONTROL</p>
       <h2>{{ editingId ? t.edit : t.add }}</h2>
-      <p class="hint">{{ editingId ? t.keepCredentials : t.setup }}</p>
+      <p class="hint">{{ form.kind === "moonraker" ? t.moonNote : editingId ? t.keepCredentials : t.setup }}</p>
+      <label>{{ t.connectionType }}<select v-model="form.kind" :disabled="busy || !!editingId" @change="form.serial = form.code = ''"><option value="flashforge">{{ t.stockConnection }}</option><option value="moonraker">{{ t.moonConnection }}</option></select></label>
       <div class="form-grid">
         <label
           >{{ t.name
@@ -614,7 +733,7 @@ onUnmounted(() => {
             inputmode="decimal"
             autocomplete="off"
             :disabled="busy" /></label
-        ><label
+        ><label v-if="form.kind === 'moonraker'">{{ t.moonPort }}<input v-model.number="form.port" type="number" min="1" max="65535" required :disabled="busy" /></label><label v-if="form.kind === 'flashforge'"
           >{{ t.serial
           }}<input
             v-model="form.serial"
@@ -622,7 +741,7 @@ onUnmounted(() => {
             maxlength="128"
             autocomplete="off"
             :disabled="busy" /></label
-        ><label
+        ><label v-if="form.kind === 'flashforge'"
           >{{ t.code
           }}<input
             v-model="form.code"
@@ -633,7 +752,7 @@ onUnmounted(() => {
             :disabled="busy"
         /></label>
       </div>
-      <p class="hint">{{ t.credentials }}</p>
+      <p v-if="form.kind === 'flashforge'" class="hint">{{ t.credentials }}</p>
       <div class="actions">
         <button
           type="button"
@@ -664,7 +783,7 @@ onUnmounted(() => {
                 {{ p.name }}
               </option>
             </select></label
-          ><span class="connection"
+          ><span v-if="selected.kind === 'moonraker'" class="connection">{{ t.moonConnection }}</span><span class="connection"
             ><i :class="{ online: status }"></i
             >{{ status ? t.connected : t.disconnected }}</span
           >
@@ -716,7 +835,11 @@ onUnmounted(() => {
                   : "—"
               }}</strong>
             </div>
+            <div v-if="finishTime"><span>{{ t.finishAt }}</span><strong>{{ finishTime }}</strong></div>
             <div><span>{{ t.elapsed }}</span><strong>{{ status?.elapsed != null ? minutes(status.elapsed) : "—" }}</strong></div>
+            <div v-if="status?.light != null"><span>{{ t.chamberLight }}</span><strong>{{ status.light ? t.lightOn : t.lightOff }}</strong></div>
+            <div v-if="status?.door_open != null"><span>{{ t.door }}</span><strong>{{ status.door_open ? t.doorOpen : t.doorClosed }}</strong></div>
+            <div v-if="status?.speed != null"><span>{{ t.speed }}</span><strong>{{ status.speed }}</strong></div>
             <div><span>{{ t.nozzleModel }}</span><strong>{{ status?.nozzle_model || "—" }}</strong></div>
             <div><span>{{ t.storageReading }}</span><strong>{{ status?.disk_remaining ?? "—" }}</strong></div>
             <div>
@@ -729,6 +852,10 @@ onUnmounted(() => {
             {{ t.printerError }}: {{ status.error }}
           </p>
           <div v-if="selected.commands" class="actions">
+            <button v-if="status?.can_light" class="quiet" :disabled="busy"
+              @click="prepare(status.light ? 'light_off' : 'light_on')">
+              {{ status.light ? t.turnOff : t.turnOn }}
+            </button>
             <button
               class="quiet"
               :disabled="busy || printerState !== 'printing'"
@@ -758,7 +885,7 @@ onUnmounted(() => {
               :key="temp.label"
               class="temperature"
             >
-              <span>{{ sensorText(temp.label) }}</span><TemperatureTrend :key="active + temp.label" :value="temp.current" :at="readingAt" :label="sensorText(temp.label) + ' · ' + t.trend" /><strong
+              <span>{{ sensorText(temp.label) }}<small v-if="temp.active"> · {{ t.inUse }}</small></span><TemperatureTrend :key="active + temp.label" :value="temp.current" :at="readingAt" :label="sensorText(temp.label) + ' · ' + t.trend" /><strong
                 >{{ temp.current ?? "—" }} °C
                 <small v-if="temp.target != null"
                   >/ {{ temp.target }} °C</small
@@ -767,12 +894,15 @@ onUnmounted(() => {
             </div>
             <p v-else class="hint">{{ t.noData }}</p>
           </section>
-          <section class="panel">
+          <section v-if="selected.kind !== 'moonraker'" class="panel">
             <h2>{{ t.camera }}</h2>
             <img v-if="frame" :src="frame" :alt="t.camera" class="camera" />
-            <p v-else class="hint">{{ t.cameraHint }}</p>
-            <label class="toggle"><input type="checkbox" :checked="autoCamera" :disabled="busy" @change="toggleCamera" />{{ t.autoCamera }}</label>
-            <button class="quiet" :disabled="busy" @click="camera(true)">
+            <p v-else class="hint">{{ cameraReady ? t.cameraHint : t.cameraWaiting }}</p>
+            <p v-if="frame" class="hint">{{ t.readAt }} <time :datetime="new Date(capturedAt).toISOString()">{{ captureTime }}</time></p>
+            <button v-if="frame" class="quiet" @click="cameraDialog?.showModal()">{{ t.enlargeCamera }}</button>
+            <label class="toggle"><input type="checkbox" :checked="autoCamera" :disabled="busy || !cameraReady" @change="toggleCamera" />{{ t.autoCamera }}</label>
+            <label v-if="autoCamera" class="toggle"><input type="checkbox" v-model="fastCamera" :disabled="busy" />{{ t.fastCamera }}</label>
+            <button class="quiet" :disabled="busy || !cameraReady" @click="camera(true)">
               {{ t.cameraLoad }}
             </button>
           </section>
@@ -798,11 +928,18 @@ onUnmounted(() => {
         <section class="panel">
           <h2>{{ t.project }}</h2><p class="hint">{{ t.projectNote }}</p>
           <button class="quiet" :disabled="busy" @click="loadProject">{{ projectSlots ? t.refreshProject : t.compare }}</button>
-          <ul v-if="projectSlots?.status === 'ok'" class="slots"><li v-for="slot in projectSlots.slots" :key="slot.slot"><div class="slot-title"><i :style="{backgroundColor: slot.color || 'transparent'}"></i>#{{ slot.slot }}</div><strong>{{ slot.material || t.noData }}</strong><small v-if="slot.color">{{ slot.color }}</small></li></ul>
+          <ul v-if="projectSlots?.status === 'ok'" class="slots">
+            <li v-for="slot in projectSlots.slots" :key="slot.slot">
+              <div class="slot-title"><i :style="{backgroundColor: slot.color || 'transparent'}"></i>#{{ slot.slot }}</div>
+              <strong>{{ slot.material || t.noData }}</strong>
+              <small v-if="slot.color">{{ slot.color }}</small>
+              <small class="hint">{{ filamentMatch(slot) }}</small>
+            </li>
+          </ul>
           <p v-else-if="projectSlots" class="hint">{{ t.noProject }}</p>
         </section>
-        <section class="panel">
-          <h2>{{ t.files }} <small>{{ t.readonly }}</small></h2>
+        <section v-if="selected.kind !== 'moonraker'" class="panel">
+          <h2>{{ t.files }} · <small>{{ t.readonly }}</small></h2>
           <button class="quiet" :disabled="busy" @click="loadFiles">{{ files ? t.reloadFiles : t.showFiles }}</button>
           <template v-if="files"><label>{{ t.filterFiles }}<input v-model="fileFilter" type="search" /></label>
             <p v-if="!filteredFiles.length" class="hint">{{ files.length ? t.noMatches : t.noFiles }}</p>
@@ -811,7 +948,7 @@ onUnmounted(() => {
         </section>
         <section class="panel settings">
           <h2>{{ t.controls }}</h2>
-          <label class="toggle"
+          <label v-if="selected.kind !== 'moonraker'" class="toggle"
             ><input
               type="checkbox"
               :checked="selected.commands"
@@ -819,7 +956,7 @@ onUnmounted(() => {
               @change="toggleCommands"
             />{{ t.enable }}</label
           >
-          <p class="hint">{{ t.commandsNote }}</p>
+          <p class="hint">{{ selected.kind === 'moonraker' ? t.moonNote : t.commandsNote }}</p>
           <button
             class="quiet destructive"
             :disabled="busy"
@@ -830,6 +967,12 @@ onUnmounted(() => {
         </section></template
       ></template
     >
+    <dialog ref="cameraDialog" class="camera-dialog" aria-labelledby="camera-title">
+      <h2 id="camera-title">{{ t.camera }}</h2>
+      <p v-if="frame" class="hint">{{ t.readAt }} {{ captureTime }}</p>
+      <img v-if="frame" :src="frame" :alt="t.camera" class="camera-large" />
+      <button class="quiet" autofocus @click="cameraDialog?.close()">{{ t.closeCamera }}</button>
+    </dialog>
     <dialog
       aria-labelledby="remove-title"
       ref="removeDialog"
@@ -864,25 +1007,32 @@ onUnmounted(() => {
             <dt>{{ t.target }}</dt>
             <dd>{{ ticket.name }}</dd>
           </div>
-          <div>
-            <dt>{{ t.job }}</dt>
-            <dd>{{ ticket.file }}</dd>
+          <div v-if="ticket.light != null">
+            <dt>{{ t.chamberLight }}</dt>
+            <dd>{{ ticket.light ? t.lightOn : t.lightOff }}</dd>
           </div>
-          <div>
-            <dt>{{ t.status }}</dt>
-            <dd>{{ stateText(ticket.state) }}</dd>
-          </div>
-          <div>
-            <dt>{{ t.progress }}</dt>
-            <dd>{{ Math.round(ticket.progress * 100) }}%</dd>
-          </div>
-          <div>
-            <dt>{{ t.elapsed }}</dt>
-            <dd>{{ Math.round(ticket.duration / 60) }} {{ t.minutes }}</dd>
-          </div>
+          <template v-else>
+            <div>
+              <dt>{{ t.job }}</dt>
+              <dd>{{ ticket.file }}</dd>
+            </div>
+            <div>
+              <dt>{{ t.status }}</dt>
+              <dd>{{ stateText(ticket.state) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t.progress }}</dt>
+              <dd>{{ Math.round(ticket.progress * 100) }}%</dd>
+            </div>
+            <div>
+              <dt>{{ t.elapsed }}</dt>
+              <dd>{{ Math.round(ticket.duration / 60) }} {{ t.minutes }}</dd>
+            </div>
+          </template>
         </dl>
         <p>
-          <strong>{{
+          <strong v-if="ticket.light != null">{{ ticket.light ? t.turnOff : t.turnOn }}</strong>
+          <strong v-else>{{
             ticket.action === "pause"
               ? t.pause
               : ticket.action === "continue"

@@ -2,6 +2,8 @@
 
 The LAN implementation uses authenticated HTTP requests to a configured private IPv4 address on port 8898. The public API descriptions below cover Adventurer 5M firmware 3.2.7, AD5X firmware 1.2.1 and Creator 5 firmware 1.9.2. They are protocol references, not a guarantee for every firmware version or model. LAN mode and valid serial number and check code are required.
 
+For installations exposing Moonraker, see [Moonraker and Z-Mod monitoring](moonraker.md). The following HTTP endpoints refer to stock firmware.
+
 ## Read-only data
 
 `/detail` provides status and telemetry. The reported remaining and elapsed times (`estimatedTime` and `printDuration`) are seconds. `remainingDiskSpace` is exposed as a number without a unit because the referenced specifications do not establish one. Telemetry may be absent or invalid. A third-party Creator 5 integration reports that idle or non-job fields may contain stale or garbage values; treat them as printer-reported information, not proof of an active job.
@@ -9,6 +11,12 @@ The LAN implementation uses authenticated HTTP requests to a configured private 
 `/gcodeList` returns stored file names. Creator 5 documentation shows names; AD5X documentation also describes optional detail records containing print time in seconds, filament weight in grams, tool count and material-station use. The implementation accepts a name list, a detail list, or both. It rejects inconsistent names or metadata, duplicate or unsafe names, more than 512 entries, and responses larger than 1 MiB. Optional metadata may be unavailable. Bounds on metadata are defensive validation limits, not printer specifications.
 
 Protocol response code 1 indicates a credential mismatch. Codes -1, -2, 2 and 3 indicate a parameter error, LAN mode disabled, printer busy and file not found respectively; they are not treated as credential failures. HTTP 401 and 403 are treated as authentication failures. Unknown response codes are rejected.
+
+Only explicit `open` and `close` values are displayed for `lightStatus` and `doorStatus`. A closed door report is not a safety interlock. The panel shows `currentPrintSpeed` without guessing its unit or substituting a speed multiplier.
+
+## Chamber light
+
+The 5M and Creator 5 specifications describe `lightControl_cmd`. The [AD5X LAN bridge](https://github.com/ketchupadx/orca-adx-plugin) also uses this command. The panel requires a recognized model, a known light state and explicit command opt-in. It rechecks the original state, model and product ID after confirmation and sends the desired state once. A successful response alone does not verify the lamp. The next status read must report the requested state. A slow firmware update can therefore appear unconfirmed.
 
 ## Upload and validation limits
 
@@ -35,4 +43,4 @@ The agent withholds station data when a load slot or operation step is active. T
 
 The AD5X and Creator 5 references describe `matlStationInfo.slotInfos` with 1-based slot IDs; Creator 5 documents `currentSlot` 0 as none. A slot explicitly reported empty is displayed without material, color or an active indication, even if the other fields contain stale values. Conflicting duplicate IDs are omitted. The Creator 5 Pro samples in the sibling Spooler fixture include four independently identified slots and semicolon-separated legacy filament strings. Neither the API descriptions nor that observation establish a reliable legacy-string-to-slot mapping when station records are missing, so multi-tool material fallback is omitted rather than guessed.
 
-Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. The sibling Spooler fixture is a local example, not independent hardware validation by this plugin. These safeguards are tested with simulated input and do not establish behavior on every firmware.
+Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. The Device adapter does not present T0 as the active nozzle when the selected tool is unknown. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. The sibling Spooler fixture is a local example, not independent hardware validation by this plugin. These safeguards are tested with simulated input and do not establish behavior on every firmware.

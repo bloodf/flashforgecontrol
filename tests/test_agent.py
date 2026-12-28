@@ -72,6 +72,59 @@ class AgentTests(unittest.TestCase):
             }
         )
 
+    def test_device_nozzle_never_guesses_from_station_or_first_tool(self):
+        device = {"host": "10.1.2.4"}
+        def payload(view):
+            return json.loads(self.module._status(device, view))["print"]
+
+        native = self.module.core.report({
+            "model": "Creator 5", "nozzleCnt": 4, "nozzleTemps": [190, 210],
+            "nozzleTargetTemps": [195, 220], "matlStationInfo": {"currentSlot": 1},
+        })
+        self.assertNotIn("nozzle_temper", payload(native))
+        self.assertNotIn("nozzle_target_temper", payload(native))
+        status = {
+            "print_stats": {"state": "printing"},
+            "extruder": {"temperature": 188, "target": 190},
+            "extruder2": {"temperature": 215, "target": 220},
+            "heater_bed": {"temperature": 50},
+        }
+        for head in (None, {}, {"extruder": "extruder3"}, {"extruder": "heater_bed"}):
+            view = self.module.moonraker.report({**status, "toolhead": head})
+            self.assertNotIn("nozzle_temper", payload(view))
+            self.assertEqual(payload(view)["bed_temper"], 50)
+        view = self.module.moonraker.report({**status, "toolhead": {"extruder": "extruder2"}})
+        self.assertTrue(view["temperatures"][1]["active"])
+        self.assertEqual(payload(view)["nozzle_temper"], 215)
+        self.assertEqual(payload(view)["nozzle_target_temper"], 220)
+
+    def test_moonraker_probe_and_sparse_device_status(self):
+        device = {"kind": "moonraker", "host": "10.1.2.4", "port": 7125}
+        view = self.module.moonraker.report({
+            "print_stats": {"state": "printing", "filename": "10.1.2.4.gcode"},
+            "AFC_stepper lane2": {"prep": True, "load": False},
+            "zmod_color": {"color_limit": 5, "active_tool_id": 4, "slots": [
+                {"ID": 1, "hasFilament": True, "Material": "PLA", "HEX": "FFFFFF"},
+                {"ID": 2, "hasFilament": True, "Material": "ABS", "HEX": "123456"},
+                {"ID": 5, "hasFilament": True, "Material": "PETG", "HEX": "FF0000"},
+            ]},
+        })
+        with patch.object(self.module.moonraker, "read", return_value=view) as read:
+            result = self.module._probe(device)
+        read.assert_called_once_with(device)
+        self.module.core.detail.assert_not_called()
+        status = json.loads(self.module._status(device, result))["print"]
+        self.assertEqual(status["gcode_file"], "[redacted].gcode")
+        self.assertEqual(status["gcode_state"], "RUNNING")
+        idle = json.loads(self.module._status(device, {**result, "status": "standby"}))
+        self.assertEqual(idle["print"]["gcode_state"], "IDLE")
+        self.assertEqual(status["ams"]["tray_exist_bits"], "11")
+        units = status["ams"]["ams"]
+        self.assertEqual(len(units), 2)
+        self.assertEqual(units[0]["tray"][1]["tray_slot_placeholder"], "1")
+        self.assertEqual(units[1]["tray"][0]["tray_type"], "PETG")
+        self.assertFalse(status["support_send_to_sd"])
+
     def tearDown(self):
         self.finish_worker()
 

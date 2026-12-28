@@ -41,7 +41,7 @@ def _percent_fields(payload, view, fields):
             payload[dest] = int(value / divisor)
 
 
-from . import core
+from . import core, moonraker
 
 AGENT_ID = "flashforgecontrol"
 _MODEL_IDS = {
@@ -58,6 +58,7 @@ _PROBE_ERRORS = (core.AuthenticationError, OSError, RuntimeError, TypeError, Val
 _STATES = {
     "ready": "IDLE",
     "idle": "IDLE",
+    "standby": "IDLE",
     "printing": "RUNNING",
     "paused": "PAUSE",
     "pause": "PAUSE",
@@ -108,39 +109,19 @@ def _tray(index, material="", color=""):
     return tray
 
 
-def _station_name(raw, view):
-    station = raw.get("matlStationInfo")
-    if not isinstance(station, dict) or not isinstance(station.get("slotInfos"), list):
-        return ""
-    present = raw.get("hasMatlStation", 1)
-    if type(present) is not int or present != 1:
-        return ""
-    model = view["model"]
-    if model == "Flashforge-AD5X":
-        name, actions = "IFS", (0,)
-    elif model in ("Flashforge-Creator-5", "Flashforge-Creator-5-Pro"):
-        # Creator 5 Pro reports 4 and 5 during normal printing and completion.
-        name, actions = "Material station", (0, 4, 5)
-    else:
-        return ""
-    for field, allowed in (
-        ("stateAction", actions),
-        ("currentLoadSlot", (0,)),
-        ("stateStep", (0,)),
-    ):
-        value = station.get(field, 0)
-        if type(value) is not int or value not in allowed:
-            return ""
-    ids = {slot["id"] for slot in view["slots"]}
-    count = station.get("slotCnt")
-    if count is None:
-        return name if ids == {1, 2, 3, 4} else ""
-    return name if type(count) is int and count == 4 and ids <= {1, 2, 3, 4} else ""
-
-
 def _ams(view):
     units, bits = [], 0
-    if view.get("station"):
+    if view.get("station_count"):
+        count = view["station_count"]
+        for unit in range((count + 3) // 4):
+            trays = [_tray(i) for i in range(4)]
+            for slot in view["slots"]:
+                index = slot["id"] - 1
+                if index // 4 == unit and slot.get("present") is True:
+                    trays[index % 4] = _tray(index % 4, slot["material"].strip().upper(), slot["color"])
+                    bits |= 1 << index
+            units.append({"id": str(unit), "info": "0002", "display_name": "Z-Mod", "tray": trays})
+    elif view.get("station"):
         trays = [_tray(i) for i in range(4)]
         for slot in view["slots"]:
             if slot.get("present") is not True:
@@ -153,20 +134,21 @@ def _ams(view):
         )
     return {
         "ams": units,
-        "ams_exist_bits": "1" if units else "0",
+        "ams_exist_bits": f"{(1 << len(units)) - 1:X}",
         "tray_exist_bits": f"{bits:X}",
         "calibrate_remain_flag": False,
     }
 
 
 def _probe(device):
+    if device.get("kind") == "moonraker":
+        return core.redact(moonraker.read(device), (device["host"],))
     raw = core.detail(device)
     if not isinstance(raw.get("status"), str) or not raw["status"].strip():
         raise ValueError("Missing printer status")
     view = core.report(raw)
     model = view["model"].casefold().removeprefix("flashforge ")
     view["model"] = _MODEL_IDS.get(model, "")
-    view["station"] = _station_name(raw, view)
     view["firmware"] = core.redact(view["firmware"], (device["code"], device["serial"]))
     return view
 
@@ -185,7 +167,7 @@ def _status(device, view):
     state = _STATES.get(view["status"].casefold())
     if state:
         payload["gcode_state"] = state
-    filename = core.redact(view["file"], (device["code"], device["serial"]))
+    filename = core.redact(view["file"], (device.get("code", ""), device.get("serial", ""), device["host"]))
     payload["subtask_name"] = payload["gcode_file"] = filename
     _percent_fields(
         payload,
@@ -202,10 +184,9 @@ def _status(device, view):
         "Right nozzle": "nozzle",
         "Bed": "bed",
         "Chamber": "chamber",
-        "Tool 0": "nozzle",
     }
     for row in view["temperatures"]:
-        prefix = temperatures.get(row["label"])
+        prefix = "nozzle" if row.get("active") else temperatures.get(row["label"])
         if prefix:
             if row["current"] is not None:
                 payload[prefix + "_temper"] = row["current"]
@@ -281,7 +262,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             matches = [
                 device
                 for device in devices.values()
-                if (dev_id == device["host"] or dev_id == f"{device['host']}:{8898}")
+                if (dev_id == device["host"] or dev_id == f"{device['host']}:{device.get('port', 8898)}")
             ]
             return matches[0] if len(matches) == 1 else None
 
@@ -340,7 +321,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                 return True
             preset_endpoint = _preset_endpoint()
             for device in self._devices().values():
-                address = f"{device['host']}:{8898}"
+                address = f"{device['host']}:{device.get('port', 8898)}"
                 # Let Orca establish the preset's binding and its required access marker.
                 if preset_endpoint in (address, device["host"]):
                     continue
@@ -371,7 +352,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             matches = [
                 device
                 for device in self._devices().values()
-                if dev_ip in (device["host"], f"{device['host']}:{8898}")
+                if dev_ip in (device["host"], f"{device['host']}:{device.get('port', 8898)}")
             ]
             if len(matches) != 1:
                 return -1
@@ -410,7 +391,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             if (
                 device is None
                 or device["host"] != params.host
-                or params.port not in ("", str(8898))
+                or params.port not in ("", str(device.get("port", 8898)))
                 or params.use_ssl
             ):
                 return -1
@@ -500,7 +481,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                 generation = self._generation
                 if device is None or params.dev_id != self._selected:
                     return None
-                if params.dev_ip not in (device["host"], f"{device['host']}:{8898}"):
+                if params.dev_ip not in (device["host"], f"{device['host']}:{device.get('port', 8898)}"):
                     return None
             if not self._current(device, generation):
                 return None

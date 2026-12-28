@@ -32,24 +32,33 @@ await page.route("**/*", (route) => {
 });
 await page.addInitScript(() => {
   const nativeInterval = window.setInterval;
-  let poll;
+  let poll, fastPoll;
   window.setInterval = (fn, delay, ...args) => {
     if (delay === 15000) poll = () => fn(...args);
+    if (delay === 5000) fastPoll = () => fn(...args);
     return nativeInterval(fn, delay, ...args);
   };
   let receive,
     active = "",
     enabled = false,
     denied = false,
-    commands = 0,
-    dismissals = 0, cameraCount = 0, refreshCount = 0, elapsed = 180;
+    commands = 0, light = false, idle = false,
+    dismissals = 0, cameraCount = 0, refreshCount = 0, elapsed = 180, cameraDenied = false, restartOnCamera = false;
+  let clock = new Date(2026, 0, 1, 23, 59, 0).getTime();
+  Date.now = () => clock;
   const printers = [],
     messages = [];
   window.testBridge = {
     messages,
-    tick() {
+    tick(ms = 1000) {
+      clock += ms;
       poll();
     },
+    tickFast(ms = 0) { clock += ms; fastPoll(); },
+    age() { clock += 31000; fastPoll(); },
+    idle() { idle = true; poll(); },
+    denyCamera() { cameraDenied = true; },
+    restartDuringCamera() { restartOnCamera = true; },
     restart() { elapsed = 1; },
     deny() {
       denied = true;
@@ -93,8 +102,13 @@ await page.addInitScript(() => {
         result = config();
       }
       if (m.type === "files") result = [{name: "cube.gcode", printing_time: 120, filament_weight: 5, tool_count: 2, uses_station: true}, {name: "other.gcode", printing_time: null, filament_weight: null, tool_count: null, uses_station: null}];
-      if (m.type === "project") result = {status: "ok", slots: [{slot: 1, material: "PETG", color: "#FF0000"}]};
-      if (m.type === "camera") { cameraCount++; result = {jpeg: "ZmFrZQ=="}; }
+      if (m.type === "project") result = {status: "ok", slots: [
+        {slot: 1, material: "PETG", color: "#FF0000"},
+        {slot: 2, material: " pla ", color: "#FFFFFF"},
+        {slot: 3, material: "PLA", color: "#FEFFFF"},
+        {slot: 4, material: "PLA", color: ""},
+      ]};
+      if (m.type === "camera") { cameraCount++; if (restartOnCamera) { restartOnCamera = false; elapsed = 0; } if (cameraDenied) { cameraDenied = false; error = "cameraError"; } else result = {jpeg: "ZmFrZQ=="}; }
       if (m.type === "refresh") {
         refreshCount++;
         if (denied) {
@@ -102,17 +116,19 @@ await page.addInitScript(() => {
           error = "permission";
         } else
           result = {
-            model: "Creator 5 Pro",
-            status: "printing",
+            model: "Creator 5 Pro", light, can_light: true, door_open: false, speed: 112,
+            status: idle ? "idle" : "printing",
             progress: 42,
-            file: "part.gcode",
+            file: idle ? "" : "part.gcode",
             layer: null,
             layers: 10,
             remaining: 120, elapsed, nozzle_model: "Brass", disk_remaining: 42,
             error: "0",
+            station: window.unconfirmedStation ? "" : "Material station",
             slots: [
               { id: 1, material: "PLA", color: "#ffffff", active: true, present: true },
               { id: 2, material: "", color: "", active: false, present: false },
+              { id: 3, material: "PLA", color: "#FFFFFF", active: false, present: true },
               { id: 4, material: "", color: "", active: false, present: true },
             ],
             temperatures: [{ label: "Bed", current: 60 + refreshCount, target: 60 }],
@@ -127,11 +143,13 @@ await page.addInitScript(() => {
           progress: 0.42,
           duration: 120,
           action: m.action,
+          light: m.action.startsWith("light_") ? light : undefined,
           expires: 1,
         };
       if (m.type === "confirm_command") {
         assertFake(m.token === "fake-ticket" && m.printer === "one");
         commands++;
+        if (commands === 2) light = true; // The next change is acknowledged but never applied.
         result = { sent: true };
       }
       if (m.type === "dismiss") {
@@ -155,6 +173,13 @@ try {
   await page.getByRole("button", { name: "Salvar impressora" }).click();
   await page.getByText("part.gcode").waitFor();
   await page.getByText("Imprimindo", { exact: true }).waitFor();
+  await page.getByText("Previsão de término", {exact: true}).waitFor();
+  const expectedFinish = await page.evaluate(() => new Intl.DateTimeFormat('pt-BR', {hour: 'numeric', minute: '2-digit', year: 'numeric', month: 'short', day: 'numeric'}).format(new Date(Date.now() + 120000)));
+  await page.getByText(expectedFinish, {exact: true}).waitFor();
+  await page.evaluate(() => window.testBridge.age());
+  assert.equal(await page.getByText("Previsão de término", {exact: true}).count(), 0);
+  await page.getByRole("button", {name: "Atualizar", exact: true}).click();
+  await page.getByText("Previsão de término", {exact: true}).waitFor();
   await page.locator(".slots").getByText("Vazio", { exact: true }).waitFor();
   await page.locator(".slots").getByText("Não informado", { exact: true }).waitFor();
   assert.equal(await page.getByText("null / 10").count(), 0);
@@ -174,8 +199,42 @@ try {
   await page.getByText("Filamento: 5 g").waitFor();
   await page.getByRole("button", {name: "Ler filamentos do projeto"}).click();
   await page.getByText("PETG").waitFor();
+  const matches = page.locator(".slots").last().locator("li .hint");
+  assert.deepEqual(await matches.allTextContents(), [
+    "Nenhuma correspondência exata confirmada", "Mesmo material e RGB · #1, #3",
+    "Nenhuma correspondência exata confirmada", "Dados insuficientes",
+  ]);
+  await page.evaluate(() => { window.unconfirmedStation = true; window.testBridge.tick(); });
+  await page.getByText("Mesmo material e RGB", {exact: false}).waitFor({state: "detached"});
+  assert.equal(await matches.filter({hasText: "Dados insuficientes"}).count(), 4);
+  await page.evaluate(() => { window.unconfirmedStation = false; window.testBridge.tick(); });
+  await page.getByText("Mesmo material e RGB · #1, #3").waitFor();
+  assert.equal(await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "project").length), 1);
+  await page.getByRole("button", {name: "Obter imagem da câmera"}).click();
+  await page.getByRole("button", {name: "Ampliar prévia da câmera"}).click();
+  const preview = page.locator("dialog.camera-dialog[open]");
+  await preview.getByText(/Leitura às/).waitFor();
+  await page.evaluate(() => window.testBridge.tick(15000));
+  await page.waitForFunction(() => ![...document.querySelectorAll("button")].find(b => b.textContent.includes("Obter imagem da câmera")).disabled);
+  await page.evaluate(() => window.testBridge.tickFast(14999));
+  assert.equal(await preview.count(), 1);
+  await page.evaluate(() => window.testBridge.tickFast(1));
+  await preview.waitFor({state: "detached"});
+  assert.equal(await page.locator("img.camera").count(), 0);
+  assert.equal(await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "camera").length), 1);
   await page.getByLabel("Atualizar imagens com o painel visível").check();
   await page.locator("img.camera").waitFor();
+  await page.getByRole("button", {name: "Ampliar prévia da câmera"}).focus();
+  await page.keyboard.press("Enter");
+  await page.locator("dialog.camera-dialog[open]").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("dialog.camera-dialog[open]").count(), 0);
+  await page.getByLabel("Prévia mais frequente (a cada 5 segundos)").check();
+  const beforeFast = await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "camera").length);
+  await page.evaluate(() => window.testBridge.tickFast());
+  await page.waitForFunction(n => window.testBridge.messages.filter(m => m.type === "camera").length > n, beforeFast);
+  await page.locator("img.camera").waitFor();
+  await page.getByLabel("Prévia mais frequente (a cada 5 segundos)").uncheck();
   for (let i = 0; i < 3; i++) {
     await page.waitForTimeout(5);
     await page.evaluate(() => window.testBridge.tick());
@@ -194,6 +253,10 @@ try {
   assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
   await page.getByLabel("Atualizar imagens com o painel visível").check();
   await page.locator("img.camera").waitFor();
+  await page.getByText("Fechada", { exact: true }).waitFor();
+  await page.getByText("112", { exact: true }).waitFor();
+  const lightOn = page.getByRole("button", { name: "Ligar luz da câmara" });
+  assert.equal(await lightOn.count(), 0);
   await page.getByLabel("Ativar comandos para esta impressora").check();
   assert.equal(await page.locator("img.camera").count(), 0);
   assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
@@ -222,6 +285,17 @@ try {
   await dialog.getByRole("button", { name: "Enviar comando" }).click();
   await page.getByText("Comando enviado.", { exact: false }).waitFor();
   assert.equal(await page.evaluate(() => window.testBridge.count()), 1);
+  await lightOn.click();
+  await dialog.getByText("Desligada").waitFor();
+  assert.equal(await dialog.getByText("part.gcode").count(), 0);
+  await dialog.getByRole("button", { name: "Enviar comando" }).click();
+  await page.getByText(/A impressora confirmou o estado/).waitFor();
+  await page.getByRole("button", { name: "Desligar luz da câmara" }).click();
+  await dialog.getByRole("button", { name: "Enviar comando" }).click();
+  await page.getByText(/A impressora não confirmou a mudança/).waitFor();
+  assert.equal(await page.evaluate(() => window.testBridge.count()), 3);
+  assert.deepEqual(await page.evaluate(() => window.testBridge.messages
+    .filter(m => m.type === "prepare_command").slice(-2).map(m => m.action)), ["light_on", "light_off"]);
   await page.evaluate(() => window.testBridge.deny());
   await page.getByRole("button", { name: "Atualizar", exact: true }).click();
   await page
@@ -239,10 +313,28 @@ try {
     ),
     true,
   );
+  await page.evaluate(() => window.testBridge.restartDuringCamera());
+  await page.getByLabel("Atualizar imagens com o painel visível").check();
+  await page.waitForFunction(() => [...document.querySelectorAll('label')].find(l => l.textContent.includes('Atualizar imagens com o painel visível'))?.querySelector('input')?.checked === false);
+  assert.equal(await page.locator("img.camera").count(), 0);
+  await page.evaluate(() => window.testBridge.denyCamera());
+  await page.getByLabel("Atualizar imagens com o painel visível").check();
+  await page.getByText("Câmera indisponível.", {exact: false}).waitFor();
+  assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
+  const afterFailure = await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "camera").length);
+  await page.evaluate(() => { window.testBridge.tick(); window.testBridge.tickFast(); });
+  await page.waitForTimeout(30);
+  assert.equal(await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "camera").length), afterFailure);
+  await page.getByRole("button", {name: "Obter imagem da câmera"}).click();
+  await page.locator("img.camera").waitFor();
+  await page.evaluate(() => window.testBridge.idle());
+  await page.locator("img.camera").waitFor({ state: "detached" });
+  await page.getByRole("button", {name: "Obter imagem da câmera"}).click();
+  await page.locator("img.camera").waitFor();
   await page.setViewportSize({ width: 320, height: 720 });
   await page.getByLabel("Tema").selectOption("light");
   await page.getByLabel("Idioma").selectOption("en");
-  await page.getByText("Current job").waitFor();
+  await page.getByRole("heading", { name: "Current job", exact: true }).waitFor();
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

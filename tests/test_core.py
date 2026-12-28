@@ -36,6 +36,43 @@ class Fake:
 
 
 class Tests(unittest.TestCase):
+    def test_light_contract_and_optional_telemetry(self):
+        printer = {"host": "10.0.0.5", "serial": "serial", "code": "secret"}
+        for action, target in (("light_on", "open"), ("light_off", "close")):
+            fake = Fake(b'{"code":0}')
+            core.control(printer, action, fake)
+            self.assertEqual(fake.request.full_url, "http://10.0.0.5:8898/control")
+            self.assertEqual(
+                json.loads(fake.request.data)["payload"],
+                {"cmd": "lightControl_cmd", "args": {"status": target}},
+            )
+        info = {
+            "model": "Creator 5 Pro",
+            "lightStatus": "close",
+            "doorStatus": "open",
+            "currentPrintSpeed": 0,
+        }
+        view = core.report(info)
+        self.assertTrue(view["can_light"])
+        self.assertIs(view["light"], False)
+        self.assertIs(view["door_open"], True)
+        self.assertEqual(view["speed"], 0)
+        for bad in (True, 1, "off", [], None):
+            view = core.report({**info, "lightStatus": bad, "doorStatus": bad})
+            self.assertFalse(view["can_light"])
+            self.assertIsNone(view["light"])
+            self.assertIsNone(view["door_open"])
+        self.assertFalse(core.report({**info, "model": "unknown"})["can_light"])
+        self.assertIsNone(core.report({"currentPrintSpeed": False})["speed"])
+
+    def test_report_only_confirms_a_stable_physical_station(self):
+        detail = json.loads((ROOT / "tests/flashforge_detail.json").read_text())["prepare"]["detail"]
+        self.assertEqual(core.report(detail)["station"], "Material station")
+        self.assertFalse(core.report(dict(detail, hasMatlStation=0))["station"])
+        station = dict(detail["matlStationInfo"], stateStep=1)
+        self.assertFalse(core.report(dict(detail, matlStationInfo=station))["station"])
+        self.assertFalse(core.report({"rightFilamentType": "PLA"})["station"])
+
     def test_detail_contract_and_auth(self):
         fixture = json.loads((ROOT / "tests/flashforge_detail.json").read_text())[
             "prepare"

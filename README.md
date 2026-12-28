@@ -40,11 +40,15 @@ This page targets the local HTTP API on port 8898 used by the Adventurer 5M, 5M 
 
 Use **Edit printer** to rename a saved entry. Leave the connection fields blank to keep the same endpoint and credentials. A changed printer or check code needs a fresh opt-in for controls.
 
+For modified firmware, choose **Moonraker / Z-Mod (read only)** when adding a printer. Supply the private IPv4 address and Moonraker port. This mode reads Klipper status and up to 16 Z-Mod slots. It has no camera, file browser or commands. See [connection limits and slot reporting](docs/moonraker.md).
+
 ## Check a print
 
 - Follow elapsed and remaining time, layer, recent temperatures and individual tools when the printer reports them. The chart keeps up to 30 minutes while the page is active.
-- Select **Load files** to search the printer's file list. Some models also report estimated print time, filament weight, tool count and station use. This list is read-only.
-- Select **Read project filaments** to compare OrcaSlicer's configured materials and colors with the station. Repeat after editing the project. The plugin leaves presets and slot assignments unchanged. See [how this comparison works](docs/project.md).
+- **Estimated finish** uses local time and the current remaining-time reading. The date appears when a print crosses midnight. The estimate disappears when the reading expires or the job stops printing.
+- Stock firmware can also report the door, chamber light and speed. The speed has no assumed unit. The panel shows individual tool readings without inferring the active nozzle from a material slot.
+- On stock firmware, select **Load files** to search the printer's file list. Some models also report estimated print time, filament weight, tool count and station use. This list is read-only.
+- Select **Read project filaments** to see every station slot with the same material and exact RGB color. Repeat after editing the project. The plugin leaves presets and slot assignments unchanged. See [how this comparison works](docs/project.md).
 
 Credentials are stored in the plugin's private storage file with owner-only file permissions where supported. Flashforge's API sends them as **unencrypted HTTP** on the local network. Use a trusted LAN. Connections bypass proxies, accept only private IPv4 addresses, and reject redirects. The plugin does not discover devices, send credentials to cloud services, or log credentials.
 
@@ -52,9 +56,13 @@ Credentials are stored in the plugin's private storage file with owner-only file
 
 Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. Enable **Refresh snapshots while visible** for a new frame after each successful dashboard refresh. Hiding the page or changing the job turns it off. The camera client rejects redirects, ignores proxies and printer-supplied URLs and sends no credentials. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
 
+On stock firmware, choose **Faster preview (every 5 seconds)** to shorten the 15-second interval. Open **Enlarge camera preview** and press Escape to return. The page checks the printer again after each image. A manual preview keeps its timestamp across status updates and expires after 30 seconds. A change of job, a failed read or hiding the panel stops automatic updates. While printing or paused, the check needs the file name and elapsed time.
+
 ## Printer commands
 
 Pause, resume and cancel are disabled by default for each printer. Turn on **Enable commands for this printer** under **Printer controls** only when ready to test. Each action fetches the current print and asks for confirmation showing printer, job file and state. Confirmation expires after 30 seconds, can be used once, and is rejected if the printer, job, state or model changes, or if elapsed time or progress decreases. Both telemetry fields must be present on both fresh reads. Commands are never retried automatically. If a request times out, refresh and inspect the printer before acting again.
+
+On supported stock printers reporting the chamber light, use **Turn on chamber light** or **Turn off chamber light**. Confirm the printer and light state within 30 seconds. The plugin checks the state again before sending, sends once and reads it back. If the state does not match, check the printer before trying again.
 
 The protocol uses an empty job ID. The printer does not offer an atomic compare-and-command operation, so a print could change between the final status read and the command arriving. A same-file restart that has already reached the earlier counters, or stale telemetry returned by the printer itself, cannot be identified reliably because the API provides no verified job identity or sample timestamp. Check the physical printer before using controls. Commands have not been tested on physical hardware in this project.
 
@@ -64,9 +72,10 @@ The plugin page works independently in English and Brazilian Portuguese, with li
 
 For the optional [**Device** tab](docs/device.md#connect-a-saved-printer) in OrcaSlicer 2.5.4, use a copy of your printer preset.
 
-1. In **Preferences**, open **Developer** and find **Experimental Features**. Enable **Use printer agents instead of print hosts** only if you want to change how all non-Bambu printers receive jobs.
-2. Edit the copy in Advanced mode. In **Basic information**, find the **Advanced** section and set **Printer Agent** to **Flashforge Control LAN**. Save the copy.
-3. Select your printer in **Device**. Check that the name matches the one on the plugin page. To undo the test, restore the original preset and global preference.
+1. Before enabling agents, open **Connection** on the copy. In **Physical Printer**, set **Hostname, IP or URL** to the saved printer’s private IPv4 address and port (`IP:port`). Use `8898` for stock firmware or the saved Moonraker port (usually `7125`). Save the copy. Skip this step if the printer is already bound to this agent.
+2. In **Preferences**, open **Developer** and find **Experimental Features**. Enable **Use printer agents instead of print hosts** only if you want to change how all non-Bambu printers receive jobs.
+3. Edit the copy in Advanced mode. In **Basic information**, find the **Advanced** section and set **Printer Agent** to **Flashforge Control LAN**. Save the copy.
+4. Select your printer in **Device**. OrcaSlicer may show the address as the name. Check the IP and port against the plugin page. To undo the test, restore the original preset and global preference.
 
 The adapter reports status without scanning the network or editing your presets. **Send** and **Print** are unavailable. See [setup and workflow comparison](docs/device.md) and [firmware evidence](docs/compatibility.md).
 

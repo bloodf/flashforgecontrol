@@ -15,21 +15,25 @@ Enable LAN-only mode. Under **Add printer**, enter a name, the private IPv4 addr
 
 ![Adding a local printer](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-01-lan-en.png)
 
+On modified firmware, choose **Moonraker / Z-Mod (read only)** and enter the private IPv4 address and Moonraker port. This mode reads status and up to 16 material positions without camera, files or commands.
+
 ## Follow the job
 
-Check the layer, elapsed time, time left and up to 30 minutes of temperature readings. **Load files** searches the printer's file list. **Get camera frame** fetches a single image from a compatible MJPEG stream. Enable **Refresh snapshots while visible** to follow the print. Compatible OrcaSlicer builds can also show a saved printer in **Device** with the flashforgecontrol agent.
+Check the layer, elapsed time, time left and up to 30 minutes of temperature readings. The panel shows a local finish estimate while printing. On stock firmware, **Load files** searches the printer's file list. **Get camera frame** fetches a single image from a compatible MJPEG stream. Enable **Refresh snapshots while visible** to follow the print. Compatible OrcaSlicer builds can also show a saved printer in **Device** with the flashforgecontrol agent.
 
 ![Current print and progress](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-02-status-en.png)
 
+Enlarge the preview or opt into a five-second refresh. The preview stops when the page is hidden or the job changes.
+
 ## Check the filament
 
-See the materials, colors and active slot reported by the printer. Choose **Read project filaments** to compare with OrcaSlicer. The plugin leaves your presets and slot assignments unchanged.
+See the materials, colors and active slot reported by the printer. Choose **Read project filaments** to see all station positions with the same material and RGB color. The plugin leaves your presets and slot assignments unchanged.
 
 ![Reported filament slots](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-03-slots-en.png)
 
 ## Confirm each command
 
-Controls start disabled. To enable pause, resume and cancel, choose **Enable commands for this printer** under **Printer controls**. Confirm the printer and current file within 30 seconds. The firmware does not provide an atomic job check. Inspect the printer before retrying. This page cannot start prints or upload files.
+Controls start disabled. On supported stock printers, confirm a light change and check the state reported after the command. To enable pause, resume and cancel, choose **Enable commands for this printer** under **Printer controls**. Confirm the printer and current file within 30 seconds. The firmware does not provide an atomic job check. Inspect the printer before retrying. This page cannot start prints or upload files.
 
 ![Confirmation for the selected job](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-04-controls-en.png)
 

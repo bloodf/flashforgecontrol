@@ -179,7 +179,40 @@ def files(printer, opener=None):
     return result
 
 
+LIGHT_ACTIONS = {"light_on": "open", "light_off": "close"}
+SUPPORTED_MODELS = {
+    "adventurer 5m",
+    "adventurer 5m pro",
+    "ad5x",
+    "creator 5",
+    "creator 5 pro",
+}
+
+
+def light_identity(detail, action):
+    model = detail.get("model")
+    state = detail.get("lightStatus")
+    pid = detail.get("pid")
+    if (
+        not isinstance(model, str)
+        or model.strip().lower() not in SUPPORTED_MODELS
+        or (pid is not None and (type(pid) is not int or pid < 0))
+        or state not in ("open", "close")
+        or state == LIGHT_ACTIONS[action]
+    ):
+        raise ValueError("Unavailable or changed chamber light")
+    return state, model.strip().lower(), pid
+
+
 def control(printer, action, opener=None):
+    if action in LIGHT_ACTIONS:
+        request(
+            printer,
+            "control",
+            {"cmd": "lightControl_cmd", "args": {"status": LIGHT_ACTIONS[action]}},
+            opener,
+        )
+        return
     if action not in ("pause", "continue", "cancel"):
         raise ValueError("Invalid action")
     request(
@@ -199,16 +232,9 @@ def job_identity(detail, action):
     file = detail["printFileName"].strip()
     model = detail["model"].strip().lower()
     pid = detail.get("pid")
-    supported = {
-        "adventurer 5m",
-        "adventurer 5m pro",
-        "ad5x",
-        "creator 5",
-        "creator 5 pro",
-    }
     if pid is not None and (type(pid) is not int or pid < 0):
         raise ValueError("Invalid printer model")
-    if model not in supported and pid not in (35, 36, 38, 40, 41):
+    if model not in SUPPORTED_MODELS and pid not in (35, 36, 38, 40, 41):
         raise ValueError("Unsupported printer model")
     allowed = {
         "pause": ("printing",),
@@ -274,6 +300,36 @@ def camera(printer, opener=None, clock=time.monotonic):
         if isinstance(getattr(exc, "reason", None), PermissionError):
             raise PermissionError("Access denied") from None
         raise ConnectionError("Camera unavailable") from None
+
+
+def _station_name(raw, slots):
+    station = raw.get("matlStationInfo")
+    if not isinstance(station, dict) or not isinstance(station.get("slotInfos"), list):
+        return ""
+    present = raw.get("hasMatlStation", 1)
+    if type(present) is not int or present != 1:
+        return ""
+    model = str(raw.get("model", "")).casefold().removeprefix("flashforge ")
+    if model == "ad5x":
+        name, actions = "IFS", (0,)
+    elif model in ("creator 5", "creator 5 pro"):
+        # Creator 5 Pro reports 4 and 5 during normal printing and completion.
+        name, actions = "Material station", (0, 4, 5)
+    else:
+        return ""
+    for field, allowed in (
+        ("stateAction", actions),
+        ("currentLoadSlot", (0,)),
+        ("stateStep", (0,)),
+    ):
+        value = station.get(field, 0)
+        if type(value) is not int or value not in allowed:
+            return ""
+    ids = {slot["id"] for slot in slots}
+    count = station.get("slotCnt")
+    if count is None:
+        return name if ids == {1, 2, 3, 4} else ""
+    return name if type(count) is int and count == 4 and ids <= {1, 2, 3, 4} else ""
 
 
 def report(d):
@@ -404,8 +460,19 @@ def report(d):
         c, t = num(d.get(current)), num(d.get(target))
         if c is not None or t is not None:
             temps.append({"label": label, "current": c, "target": t})
+
+    def switch(key):
+        value = d.get(key)
+        return value == "open" if value in ("open", "close") else None
+
+    light = switch("lightStatus")
     return {
         "model": text("model"),
+        "light": light,
+        "can_light": light is not None
+        and text("model").strip().lower() in SUPPORTED_MODELS,
+        "door_open": switch("doorStatus"),
+        "speed": num(d.get("currentPrintSpeed")),
         "firmware": text("firmwareVersion"),
         "status": state,
         "file": text("printFileName", 255).replace("\\", "/").split("/")[-1],
@@ -418,6 +485,7 @@ def report(d):
         "disk_remaining": num(d.get("remainingDiskSpace")),
         "error": text("errorCode", 64),
         "slots": slots,
+        "station": _station_name(d, slots),
         "temperatures": temps,
         "nozzles": num(d.get("nozzleCnt")),
     }
@@ -443,7 +511,21 @@ def validate(data):
             or not re.fullmatch(r"[0-9a-f]{32}", p["id"])
         ):
             raise ValueError("Invalid printer")
-        for key, limit in (("name", 80), ("serial", 128), ("code", 128)):
+        kind = p.get("kind", "flashforge")
+        if kind not in ("flashforge", "moonraker"):
+            raise ValueError("Invalid connection type")
+        if kind == "moonraker" and (
+            type(p.get("port")) is not int
+            or not 1 <= p["port"] <= 65535
+            or p.get("commands", False) is not False
+        ):
+            raise ValueError("Invalid Moonraker connection")
+        fields = (
+            (("name", 80),)
+            if kind == "moonraker"
+            else (("name", 80), ("serial", 128), ("code", 128))
+        )
+        for key, limit in fields:
             if (
                 not isinstance(p.get(key), str)
                 or not p[key].strip()
