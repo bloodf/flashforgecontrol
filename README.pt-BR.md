@@ -50,6 +50,8 @@ Para mudar o nome, use **Editar impressora**. Deixe os campos de conexão vazios
 
 O painel funciona de forma independente, com temas claro e escuro. Se o OrcaSlicer oferecer a API de agentes de impressora, um perfil com `printer_agent = flashforgecontrol` permite monitorar uma máquina salva na aba **Dispositivo**. Selecione a impressora também nessa aba. O plugin não varre a rede, altera perfis, envia arquivos nem inicia impressões. Veja a [comparação com outros plugins](docs/device.md) e os [limites por firmware](docs/compatibility.md).
 
+O agente informa os slots do IFS da AD5X ou da estação de materiais da série Creator 5 para a [sincronização manual de filamentos](docs/device.md#filament-sync). Confira cada posição, cor e perfil no OrcaSlicer antes de fatiar. O fatiador pode atribuir um perfil padrão a um slot vazio ou desconhecido.
+
 ## Câmera
 
 **Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. Ocultar a página ou trocar de trabalho desativa essa opção.

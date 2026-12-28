@@ -230,8 +230,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(
             slots,
             [
-                {"id": 1, "material": "PLA", "color": "#ABCDEF", "active": False},
-                {"id": 2, "material": "", "color": "", "active": False},
+                {
+                    "id": 1,
+                    "material": "PLA",
+                    "color": "#ABCDEF",
+                    "active": False,
+                    "present": True,
+                },
+                {
+                    "id": 2,
+                    "material": "",
+                    "color": "",
+                    "active": False,
+                    "present": False,
+                },
             ],
         )
         data["matlStationInfo"]["currentSlot"] = True

@@ -15,6 +15,7 @@ This repository publishes source and artwork. Its CI verifies the build and runs
 
 - Test the [Device setup](device.md) on a compatible host. Compare the Page and Device selections, change a saved address, switch devices and disconnect during a refresh. Check that the wrong device never receives status or controls. Confirm that a Pages-only host still opens the dashboard.
 - Read files and project filaments, then change the project and read again. Verify colors and physical slot numbers. Check that no assignments or profiles change. Compare temperature trends with current readings.
+- In a disposable project, check [filament sync](device.md#filament-sync) against the printer before applying any changes. Test an empty IFS slot, an unrecognized spool and a Creator tool change. Confirm that the host clears disconnected slots. Review any placeholder or default preset before slicing.
 - With a compatible camera, test a manual image and opt into automatic snapshots. Hide the page, disconnect and switch jobs. Confirm that an old frame cannot reappear.
 - Check T0–T3 against the printer's tool labels where available. Compare a known empty slot with the dashboard. Verify that neither Send nor Print transfers a file.
 

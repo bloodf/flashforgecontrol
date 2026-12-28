@@ -11,6 +11,16 @@ Adding a saved address connects over the LAN. Account pairing, unpairing and cer
 
 A build that only offers the Pages API can still use the dashboard. If the Device tab stays empty, check the preset, remove any ambiguity between saved endpoints and reconnect after editing credentials. Neither the plugin nor its tests establish compatibility with every host build.
 
+## Filament sync
+
+1. Wait for current readings from the AD5X IFS or the Creator 5 series material station. Check that the saved printer in **Device** matches the machine at your bench. Use the dashboard for a [read-only comparison](project.md) with the current project.
+2. To change project filaments, use OrcaSlicer’s [filament sync control](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/GUI/Plater.cpp#L3946-L3953) if available. Review the physical positions, colors and proposed profiles before slicing. The four positions follow station slots 1–4, regardless of the active tool.
+3. Verify any gaps against the machine. A blank position may mean missing data. OrcaSlicer can preserve project settings or [substitute Generic PLA in mapping mode](https://github.com/OrcaSlicer/OrcaSlicer/blob/74449c731fb5ebcbb13dd950aa2016feef83a76c/src/libslic3r/PresetBundle.cpp#L4810-L4833) when a profile is missing. Never use that substitution as evidence of a loaded spool. Cancel or correct a mismatch.
+
+The printer agent uses OrcaSlicer’s [subscription mode](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/plugin/pluginTypes/printerAgent/PrinterAgentPluginCapability.cpp#L25-L32). It sends positions, colors and occupancy in the [status message](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/Utils/MoonrakerPrinterAgent.cpp#L687-L805). The host [reads the slot addresses](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp#L947-L984) and [builds the filament list](https://github.com/OrcaSlicer/OrcaSlicer/blob/ba137e1af129c2656effad2d6590147526a517e1/src/slic3r/GUI/Plater.cpp#L6261-L6335). A loaded spool can have a color and no preset. Preset IDs come from the [Orca filament library](https://github.com/OrcaSlicer/OrcaSlicer/tree/ba137e1af129c2656effad2d6590147526a517e1/resources/profiles/OrcaFilamentLibrary/filament). No temperatures, remaining weight or spool identity are inferred.
+
+The plugin never applies presets, assigns project filaments to hardware or writes to the printer’s material station. See the [supported reports and limits](compatibility.md#filament-slots).
+
 ## Transfer and controls
 
 This adapter handles the host's read-only status and version requests. It does not upload, start, clear a build plate or retry a command. Public implementations use different 3MF and G-code paths. Verify the model, firmware, file collision behavior and material mapping before adding a transfer. [Firmware evidence](compatibility.md) lists the supported telemetry and its limits.

@@ -62,6 +62,8 @@ The protocol uses an empty job ID. The printer does not offer an atomic compare-
 
 The plugin page works independently in English and Brazilian Portuguese, with light, dark and narrow layouts. On OrcaSlicer builds with the printer agent API, a machine preset using `printer_agent = flashforgecontrol` can also show a saved printer in **Device**. Select the target separately in OrcaSlicer. The adapter reports status without scanning the network or editing your presets. **Send** and **Print** are unavailable. See [setup and workflow comparison](docs/device.md) and [firmware evidence](docs/compatibility.md).
 
+The agent reports slots from the AD5X IFS or the Creator 5 series material station for [manual filament sync](docs/device.md#filament-sync). Verify each position, color and profile in OrcaSlicer before slicing. An empty or unknown slot can receive a default profile from the slicer.
+
 ## Protocol and credits
 
 - [OrcaSlicer Flashforge implementation](https://github.com/OrcaSlicer/OrcaSlicer/blob/main/src/slic3r/Utils/Flashforge.cpp)

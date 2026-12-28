@@ -25,6 +25,12 @@ The implementation has been checked with simulated responses. No physical printe
 - [FlashForge Device Tab integration](https://github.com/UshMask/flashforge-device-tab/blob/f86bb181d177af09fb2d3a0f7c7b17a7edb208dc/flashforge_device_tab.py)
 - [Orca-Flashforge TCP print host](https://github.com/FlashForge/Orca-Flashforge/blob/c45cc8216c184574c36873314ae7caea67c7a1ad/src/slic3r/Utils/Flashforge.cpp)
 
+## Filament slots
+
+[AD5X IFS](https://github.com/Parallel-7/flashforge-api-docs/blob/7e3bc8b8d196f0bab25205cf0fde2c99c010798b/endpoints/endpoints_ad5x_1.2.1.yaml#L635-L673) and [Creator 5 stations](https://github.com/Parallel-7/flashforge-api-docs/blob/7e3bc8b8d196f0bab25205cf0fde2c99c010798b/endpoints/endpoints_creator5_1.9.2.yaml#L642-L696) use four positions. The Device agent requires a four-slot count or four distinct physical positions. It maps slot IDs 1–4 to tray IDs 0–3. Only an explicit `hasFilament: true` counts as loaded. The dashboard distinguishes an empty slot from a missing material label.
+
+The agent withholds station data when a load slot or operation step is active. The AD5X must report an idle action if present. Creator 5 Pro may omit `hasMatlStation` and reports actions 4 and 5 during normal print and completion in the [sample reports](../tests/flashforge_detail.json). A recognized material name and a full `#RRGGBB` color are required for a [generic profile suggestion](device.md#filament-sync). No legacy filament string or nozzle index is used to assign a station slot.
+
 ## Material and temperature telemetry
 
 The AD5X and Creator 5 references describe `matlStationInfo.slotInfos` with 1-based slot IDs; Creator 5 documents `currentSlot` 0 as none. A slot explicitly reported empty is displayed without material, color or an active indication, even if the other fields contain stale values. Conflicting duplicate IDs are omitted. The Creator 5 Pro samples in the sibling Spooler fixture include four independently identified slots and semicolon-separated legacy filament strings. Neither the API descriptions nor that observation establish a reliable legacy-string-to-slot mapping when station records are missing, so multi-tool material fallback is omitted rather than guessed.

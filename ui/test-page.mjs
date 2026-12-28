@@ -110,7 +110,11 @@ await page.addInitScript(() => {
             layers: 10,
             remaining: 120, elapsed, nozzle_model: "Brass", disk_remaining: 42,
             error: "0",
-            slots: [{ id: 1, material: "PLA", color: "#ffffff", active: true }],
+            slots: [
+              { id: 1, material: "PLA", color: "#ffffff", active: true, present: true },
+              { id: 2, material: "", color: "", active: false, present: false },
+              { id: 4, material: "", color: "", active: false, present: true },
+            ],
             temperatures: [{ label: "Bed", current: 60 + refreshCount, target: 60 }],
           };
       }
@@ -151,6 +155,8 @@ try {
   await page.getByRole("button", { name: "Salvar impressora" }).click();
   await page.getByText("part.gcode").waitFor();
   await page.getByText("Imprimindo", { exact: true }).waitFor();
+  await page.locator(".slots").getByText("Vazio", { exact: true }).waitFor();
+  await page.locator(".slots").getByText("Não informado", { exact: true }).waitFor();
   assert.equal(await page.getByText("null / 10").count(), 0);
   assert.equal(await page.getByText("Erro da impressora: 0").count(), 0);
   assert.equal(await page.getByText("FAKE-SECRET").count(), 0);

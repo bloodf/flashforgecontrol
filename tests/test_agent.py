@@ -49,7 +49,9 @@ class AgentTests(unittest.TestCase):
             plugin=types.SimpleNamespace(storage=lambda: str(self.folder))
         )
         self.orca.printer_agent = types.SimpleNamespace(
-            PrinterAgentBase=type("Base", (), {}), AgentInfo=AgentInfo
+            PrinterAgentBase=type("Base", (), {}),
+            AgentInfo=AgentInfo,
+            FilamentSyncMode=types.SimpleNamespace(Subscription=object()),
         )
         self.module = self.load_agent(self.orca)
         self.save_devices()
@@ -121,6 +123,140 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(self.load_agent(minimal).FlashforgeAgent)
         self.assertEqual(self.agent.get_agent_info().id, "flashforgecontrol")
         self.assertEqual(self.agent.get_agent_info().version, "1.2.3")
+        self.assertIs(
+            self.agent.get_filament_sync_mode(),
+            self.orca.printer_agent.FilamentSyncMode.Subscription,
+        )
+
+    def station_status(self, raw):
+        device = self.agent._devices()[FIRST]
+        with patch.object(self.module.core, "detail", return_value=raw) as fetch:
+            view = self.module._probe(device)
+            status = json.loads(self.module._status(device, view))["print"]
+        fetch.assert_called_once_with(device)
+        return status["ams"]
+
+    def test_ifs_preserves_slots_and_clears_unreported_material(self):
+        slot = {
+            "slotId": 4,
+            "materialName": "PETG",
+            "materialColor": "#000000",
+            "hasFilament": True,
+        }
+        station = {
+            "slotCnt": 4,
+            "slotInfos": [
+                slot,
+                dict(slot, slotId=2, hasFilament=False),
+                dict(slot, slotId=1, materialName="PLA", materialColor="#12ef56"),
+                dict(slot, slotId=3, hasFilament=None),
+            ],
+        }
+        raw = {
+            "status": "ready",
+            "model": "AD5X",
+            "hasMatlStation": 1,
+            "matlStationInfo": station,
+        }
+        data = self.station_status(raw)
+        self.assertEqual((data["ams_exist_bits"], data["tray_exist_bits"]), ("1", "9"))
+        (unit,) = data["ams"]
+        self.assertEqual((unit["id"], unit["display_name"]), ("0", "IFS"))
+        a, b, c, d = unit["tray"]
+        self.assertEqual([x["id"] for x in unit["tray"]], list("0123"))
+        self.assertEqual(
+            (a["tray_info_idx"], a["tray_color"], a["cols"]),
+            ("OFDSrzZ8", "12EF56FF", ["12EF56FF"]),
+        )
+        self.assertEqual(
+            (d["tray_info_idx"], d["tray_color"]), ("OFYPdQJh", "000000FF")
+        )
+        self.assertNotIn("tray_slot_placeholder", d)
+        for tray in [b, c]:
+            self.assertEqual(
+                (tray["tray_slot_placeholder"], tray["tray_color"]), ("1", "00000000")
+            )
+        station["slotInfos"] = [dict(slot, hasFilament=False)]
+        self.assertEqual(self.station_status(raw)["tray_exist_bits"], "0")
+        station.clear()
+        self.assertEqual(
+            self.station_status(raw),
+            {
+                "ams": [],
+                "ams_exist_bits": "0",
+                "tray_exist_bits": "0",
+                "calibrate_remain_flag": False,
+            },
+        )
+
+    def test_ifs_ambiguous_data_never_selects_a_preset(self):
+        item = {
+            "slotId": 1,
+            "materialName": "PLA",
+            "materialColor": "#ff0000",
+            "hasFilament": True,
+        }
+        station = {
+            "slotCnt": 4,
+            "slotInfos": [
+                item,
+                dict(item, materialName="PETG"),
+                dict(item, slotId=2, materialColor="#1234"),
+                dict(item, slotId=3, materialName="PLA+"),
+                dict(item, slotId=4, materialName="TPU"),
+            ],
+        }
+        raw = {"status": "ready", "model": "AD5X", "matlStationInfo": station}
+        data = self.station_status(raw)
+        self.assertEqual(data["tray_exist_bits"], "E")
+        trays = data["ams"][0]["tray"]
+        self.assertTrue(all(t["tray_info_idx"] == "" for t in trays))
+        self.assertTrue(all(t["tray_slot_placeholder"] == "1" for t in trays))
+        self.assertEqual(
+            [t["tray_color"] for t in trays],
+            ["00000000", "00000000", "FF0000FF", "FF0000FF"],
+        )
+        station["slotInfos"] = [dict(item, materialName="PLA" + " " * 32 + "CF")]
+        tray = self.station_status(raw)["ams"][0]["tray"][0]
+        self.assertEqual(tray["tray_info_idx"], "")
+        station["slotInfos"] = [item]
+        for fields in (
+            {"slotCnt": 5},
+            {"currentLoadSlot": 3},
+            {"stateAction": 1},
+            {"stateAction": False},
+            {"stateStep": 2},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(
+                    self.station_status(
+                        dict(raw, matlStationInfo=dict(station, **fields))
+                    )["ams"],
+                    [],
+                )
+        self.assertEqual(self.station_status(dict(raw, hasMatlStation=0))["ams"], [])
+        self.assertEqual(
+            self.station_status(dict(raw, model="Adventurer 5M"))["ams"], []
+        )
+
+    def test_creator_station_uses_physical_slots_even_during_tool_changes(self):
+        data = json.loads(
+            (PACKAGE.parents[1] / "tests/flashforge_detail.json").read_text()
+        )
+        for key in ("prepare", "completed", "toolhead1", "toolhead4"):
+            with self.subTest(key=key):
+                raw = data[key]["detail"]
+                status = self.station_status(raw)
+                self.assertEqual(status["tray_exist_bits"], "F")
+                (unit,) = status["ams"]
+                self.assertEqual(unit["display_name"], "Material station")
+                self.assertEqual([tray["id"] for tray in unit["tray"]], list("0123"))
+                for slot in raw["matlStationInfo"]["slotInfos"]:
+                    tray = unit["tray"][slot["slotId"] - 1]
+                    self.assertEqual(tray["tray_type"], slot["materialName"])
+                    self.assertEqual(
+                        tray["tray_color"], slot["materialColor"][1:].upper() + "FF"
+                    )
 
     def test_saved_discovery_and_manual_bind(self):
         rows = []

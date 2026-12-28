@@ -315,7 +315,7 @@ def report(d):
                 by_id[sid] = item
         current = station.get("currentSlot")
         current = current if type(current) is int and 1 <= current <= 16 else None
-        for sid, item in by_id.items():
+        for sid, item in sorted(by_id.items()):
             if item is None:
                 continue
             present = item.get("hasFilament")
@@ -323,7 +323,13 @@ def report(d):
                 continue
             empty = present is False
             material = item.get("materialName")
-            material = material[:32] if isinstance(material, str) and not empty else ""
+            if (
+                empty
+                or not isinstance(material, str)
+                or len(material) > 32
+                or not material.isprintable()
+            ):
+                material = ""
             color = item.get("materialColor")
             if (
                 empty
@@ -337,6 +343,7 @@ def report(d):
                     "material": material,
                     "color": color,
                     "active": not empty and sid == current,
+                    "present": present,
                 }
             )
     else:

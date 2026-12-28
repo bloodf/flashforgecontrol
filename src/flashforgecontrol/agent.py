@@ -73,6 +73,92 @@ _STATES = {
 }
 
 
+# OrcaFilamentLibrary system presets. A display name alone is not a preset ID.
+_GENERIC = {
+    "PLA": "OFDSrzZ8",
+    "PETG": "OFYPdQJh",
+    "ABS": "OFY9muEs",
+    "ASA": "OFLPAxz3",
+    "PC": "OFLakOUI",
+    "PA": "OFg8ndtj",
+    "PLA-CF": "OFWbdGsC",
+    "PA-CF": "OFQLcbps",
+    "PETG-CF": "OFoYSJKi",
+    "PCTG": "OFu1evlr",
+    "PLA SILK": "OFesA6rF",
+    "PLA MATTE": "OFmY0l6t",
+    "PLA HIGH SPEED": "OFmpMwxS",
+    "PETG HF": "OF7lOgYF",
+}
+
+
+def _tray(index, material="", color=""):
+    preset = _GENERIC.get(material, "") if color else ""
+    tray = {
+        "id": str(index),
+        "tag_uid": "0000000000000000",
+        "tray_type": material.split(" ", 1)[0] if preset else "",
+        "tray_info_idx": preset,
+        "tray_color": color[1:].upper() + "FF" if color else "00000000",
+    }
+    if color:
+        tray.update(cols=[tray["tray_color"]], ctype=1)
+    if not preset:
+        tray["tray_slot_placeholder"] = "1"
+    return tray
+
+
+def _station_name(raw, view):
+    station = raw.get("matlStationInfo")
+    if not isinstance(station, dict) or not isinstance(station.get("slotInfos"), list):
+        return ""
+    present = raw.get("hasMatlStation", 1)
+    if type(present) is not int or present != 1:
+        return ""
+    model = view["model"]
+    if model == "Flashforge-AD5X":
+        name, actions = "IFS", (0,)
+    elif model in ("Flashforge-Creator-5", "Flashforge-Creator-5-Pro"):
+        # Creator 5 Pro reports 4 and 5 during normal printing and completion.
+        name, actions = "Material station", (0, 4, 5)
+    else:
+        return ""
+    for field, allowed in (
+        ("stateAction", actions),
+        ("currentLoadSlot", (0,)),
+        ("stateStep", (0,)),
+    ):
+        value = station.get(field, 0)
+        if type(value) is not int or value not in allowed:
+            return ""
+    ids = {slot["id"] for slot in view["slots"]}
+    count = station.get("slotCnt")
+    if count is None:
+        return name if ids == {1, 2, 3, 4} else ""
+    return name if type(count) is int and count == 4 and ids <= {1, 2, 3, 4} else ""
+
+
+def _ams(view):
+    units, bits = [], 0
+    if view.get("station"):
+        trays = [_tray(i) for i in range(4)]
+        for slot in view["slots"]:
+            if slot.get("present") is not True:
+                continue
+            index = slot["id"] - 1
+            trays[index] = _tray(index, slot["material"].strip().upper(), slot["color"])
+            bits |= 1 << index
+        units.append(
+            {"id": "0", "info": "0002", "display_name": view["station"], "tray": trays}
+        )
+    return {
+        "ams": units,
+        "ams_exist_bits": "1" if units else "0",
+        "tray_exist_bits": f"{bits:X}",
+        "calibrate_remain_flag": False,
+    }
+
+
 def _probe(device):
     raw = core.detail(device)
     if not isinstance(raw.get("status"), str) or not raw["status"].strip():
@@ -80,6 +166,7 @@ def _probe(device):
     view = core.report(raw)
     model = view["model"].casefold().removeprefix("flashforge ")
     view["model"] = _MODEL_IDS.get(model, "")
+    view["station"] = _station_name(raw, view)
     view["firmware"] = core.redact(view["firmware"], (device["code"], device["serial"]))
     return view
 
@@ -87,6 +174,7 @@ def _probe(device):
 def _status(device, view):
     payload = {
         "command": "push_status",
+        "ams": _ams(view),
         "msg": 0,
         "sequence_id": "0",
         "support_mqtt_alive": True,
@@ -148,6 +236,9 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
 
         def get_name(self):
             return "Flashforge Control LAN"
+
+        def get_filament_sync_mode(self):
+            return _api.FilamentSyncMode.Subscription
 
         def get_agent_info(self):
             from . import VERSION

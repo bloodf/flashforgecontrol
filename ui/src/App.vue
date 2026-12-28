@@ -787,7 +787,7 @@ onUnmounted(() => {
                 ></i>
                 #{{ slot.id }}
               </div>
-              <strong>{{ slot.material || t.emptySlot }}</strong><small
+              <strong>{{ slot.present === false ? t.emptySlot : slot.material || t.noData }}</strong><small
                 v-if="slot.active"
                 >{{ t.active }}</small
               >
