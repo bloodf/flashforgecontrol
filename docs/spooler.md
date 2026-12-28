@@ -41,13 +41,15 @@ A slot shows no spool, and the Device tab keeps the generic profile, when any of
 | Two spools at one location, or one spool listed twice | More than one spool has this location | Mais de uma bobina tem esta localização |
 | The location is also another printer's name | This location is also another printer's name | Esta localização também é o nome de outra impressora |
 | The station is loading, unloading or reports an unknown state | Station readings held | Leituras da estação retidas |
-| The printer doesn't report that position | The printer doesn't report this position | A impressora não informa esta posição |
+| The printer doesn't report that position, or Z-Mod's slot data is invalid (for example a `color_limit` outside 1–16) | The printer doesn't report this position | A impressora não informa esta posição |
 | The slot is empty or its sensor is unconfirmed | Slot not reported as loaded | Posição não informada como carregada |
 | Missing name, grams, material or color, or a multicolor spool | Spool or slot details missing | Faltam dados da bobina ou da posição |
 | The spool's material differs from the printer's report | Material differs from the printer | Material diferente do informado pela impressora |
 | The spool's color is far from the printer's report (CIEDE2000 above 15) | Color differs from the printer | Cor diferente da informada pela impressora |
 
 The color check only rejects. Color is never used to choose a spool.
+
+**Check similar spools by hand.** The printer reports only a material name and a color for each slot, with no RFID or spool ID. If you swap two spools of the same material and similar color (within CIEDE2000 15, for example two PLA reds), nothing in the report changes, so each still shows at its old location and the Device tab proposes the preset for the spool that used to be there. After moving spools, update their Spoolman locations and check them at the printer before slicing.
 
 The whole card shows no spools in these cases:
 
@@ -70,11 +72,13 @@ Each printer refresh reads the stock again, so an edited, moved or removed spool
 
 When a slot shows a spool, the Device agent can report a Spooler preset as the tray's `tray_info_idx`. OrcaSlicer's **Synchronize filament list from AMS** then proposes that preset. This needs all of the following:
 
-1. OrcaSlicer's selected printer preset uses **Flashforge Control LAN** as its printer agent and points at this printer's address. The agent reads the preset's `printer_model` and `nozzle_diameter` when OrcaSlicer connects.
+1. OrcaSlicer's selected printer preset uses **Flashforge Control LAN** as its printer agent and points at this printer's address. The agent reads the preset's `printer_model` and `nozzle_diameter` when OrcaSlicer connects and again on each `pushall` status request, so a preset changed from a 0.4 to a 0.6 nozzle stops using the 0.4 presets without reconnecting. In the OrcaSlicer source reviewed, `pushall` comes after each successful LAN connection, and the periodic keep-alive `pushall` runs only while you are signed in to a cloud account. Until the next `pushall` or connection, the previous reading stays.
 2. The preset model is this printer's model. For a Moonraker connection, it must be one of the supported Flashforge models.
-3. Spooler's `<OrcaSlicer data folder>/spooler/profiles.json` is version 1, a regular file of at most 2 MiB, and lists exactly one preset for the label `<model> <nozzle>`. The spool's own entry is checked first, then its filament's entry. The preset's filament ID comes from `ids`.
+3. Spooler's `<OrcaSlicer data folder>/spooler/profiles.json` is version 1, a regular file of at most 2 MiB, written during the Spooler session now running, and lists exactly one preset for the label `<model> <nozzle>`. The spool's own entry is checked first, then its filament's entry. The preset's filament ID comes from `ids`.
 
 Spooler names a printer by its model alone when it knows only one preset of that model. That label does not identify the nozzle, so it is not accepted. In that case, and in every other case without this proof, the tray keeps the generic Orca filament profile it had before. Always review the proposed presets before slicing.
+
+The session check compares the file's `updated` with the `started` time of Spooler's entry in the plugin mesh, in whole seconds, because Spooler writes `updated` as whole seconds. A file written in the same second the session started counts. A missing, unreadable or malformed file, a missing or non-numeric `updated`, or a session without a start time keeps the generic profile. A file from an earlier session also keeps the generic profile, because it may name presets that no longer exist. After OrcaSlicer starts, Spooler v0.48.4 writes the file once it builds its presets from Spoolman, and the next status update uses it. If Spooler is reloaded without restarting OrcaSlicer and its presets did not change, it may not write the file again. The tray then keeps the generic profile until Spooler writes the file or OrcaSlicer restarts.
 
 No other Spooler file is read. In particular, `spooler_settings.json`, `keep_slots.json` and `matches.json` are not opened.
 

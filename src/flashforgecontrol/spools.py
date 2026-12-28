@@ -19,6 +19,9 @@ Modified 2026-12-28 by bloodf for Flashforge Control. Adapted from:
 - Spooler, plugin/spooler/peers.py at v0.48.4 (https://github.com/bloodf/spooler), GPL-3.0-only, Copyright (C) 2026
   Dan J Moore, Copyright (C) 2026 Heitor Ramon Ribeiro and Spooler contributors: the capability and profiles.json
   formats, read here unchanged.
+- Creality Control, crealitycontrol/spools.py at commit 5204c00 (https://github.com/bloodf/crealitycontrol),
+  GPL-3.0-only, Heitor Ramon Ribeiro (bloodf): read_profiles accepting profiles.json only when written during the
+  running Spooler session (its "updated" against the "started" of Spooler's mesh entry), added 2026-12-28.
 - Orca UI Foundation v6.1.1, python/slim/filmatch.py (https://github.com/bloodf/orca-ui-foundation), MIT,
   Copyright (c) 2026 bloodf: norm_colour, to_lab, ciede2000, delta_e and material_key, below.
 Changes: a stricter, read-only association (exact "<name> A<n>" location, one spool per slot, material and colour
@@ -176,9 +179,9 @@ class Reader:
         self._mesh = _mesh.Mesh(MESH_ID, "Flashforge Control", version)
 
     def snapshot(self):
-        """{"state": "running", "cap", "session", "others"} while Spooler runs here with the capability; else
-        {"state": "absent" | "stale" | "update" | "error"}. "others": normalized names of the printers other
-        companions publish."""
+        """{"state": "running", "cap", "session", "started", "others"} while Spooler runs here with the capability;
+        else {"state": "absent" | "stale" | "update" | "error"}. "started": when this Spooler session began (None
+        when its mesh entry doesn't say). "others": normalized names of the printers other companions publish."""
         try:
             peer = self._mesh.peer(SPOOLER, legacy=False)
             if peer is None:
@@ -197,7 +200,9 @@ class Reader:
                     if isinstance(item, dict):
                         others.update(name_key(item.get(k)) for k in ("name", "link_name"))
             others.discard("")
-            return {"state": "running", "cap": cap, "session": peer.session, "others": others}
+            entry = self._mesh.entry(SPOOLER) or {}
+            started = _num(entry.get("started")) if entry.get("session") == peer.session else None
+            return {"state": "running", "cap": cap, "session": peer.session, "started": started, "others": others}
         except Exception:  # noqa: BLE001 - another plugin's data must never break this one
             return {"state": "error"}
 
@@ -297,7 +302,9 @@ def associate(card, names, view, snap, now):
     if not name or name in taken:
         return {**out, "state": "name_conflict", "key": ""}
     slots = {s["id"]: s for s in view.get("slots") or () if isinstance(s, dict) and type(s.get("id")) is int}
-    stable = bool(view.get("station") or view.get("station_count"))
+    # A Moonraker view (it always has "station_count") reports no station operation to wait for: without valid slot
+    # data a claim gets "no_slot", never "station" (readings held).
+    stable = bool(view.get("station")) or "station_count" in view
     claims, ambiguous = {}, set()
     for row in rows:
         location = name_key(row.get("location"))
@@ -324,6 +331,7 @@ def read(reader, card, names, view, clock=time.time):
             mark = lambda s: (s.get("session"), (s.get("cap") or {}).get("gen"), (s.get("cap") or {}).get("ts"))
             if second.get("state") != "running" or mark(first) != mark(second):
                 return {"state": "changed", "key": "", "slots": {}}
+            result["started"] = first.get("started")
         return result
     except Exception:  # noqa: BLE001 - never let odd stock data break the printer view
         return {"state": "error", "key": "", "slots": {}}
@@ -344,10 +352,17 @@ def panel(result, printer):
 
 # --- Spooler's profiles.json, for the Device tab's tray_info_idx -----------------------------------------------------
 
-def read_profiles(storage):
-    """Spooler's <OrcaSlicer data folder>/spooler/profiles.json version 1, or None. Nothing else there is read."""
+def read_profiles(storage, started):
+    """Spooler's <OrcaSlicer data folder>/spooler/profiles.json version 1 when written during the running Spooler
+    session, else None. Nothing else there is read.
+
+    started: the session start from Spooler's mesh entry (time.time()). Spooler writes "updated" as
+    int(time.time()), so the comparison is in whole seconds: a file written in the second the session started
+    counts. An older file is a previous session's and may name presets that no longer exist; Spooler writes the file
+    again once this session builds its presets. Without either time, the caller keeps its generic profiles."""
     root = _mesh.data_root(str(storage)) if storage else ""
-    if not root:
+    started = _num(started)
+    if not root or started is None:
         return None
     path = os.path.join(root, SPOOLER, PROFILES_FILE)
     try:
@@ -360,6 +375,9 @@ def read_profiles(storage):
         return None
     if (not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1
             or not isinstance(data.get("filaments"), dict) or not isinstance(data.get("ids"), dict)):
+        return None
+    updated = _num(data.get("updated"))
+    if updated is None or updated < int(started):
         return None
     return data
 

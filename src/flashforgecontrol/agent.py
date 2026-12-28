@@ -523,7 +523,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     return {}
                 names = [spools.name_key(d["name"]) for d in self._devices().values() if d["id"] != device["id"]]
                 result = spools.read(reader, device["name"], names, view)
-                return spools.tray_ids(result, spools.read_profiles(self._folder), label)
+                return spools.tray_ids(result, spools.read_profiles(self._folder, result.get("started")), label)
             except Exception:  # noqa: BLE001 - optional profiles must never stop status updates
                 return {}
 
@@ -585,9 +585,18 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     return -1
                 generation = self._generation
                 firmware = self._firmware
-                if section == "pushing":
-                    self._wake.set()
-                    return 0
+                target = self._target
+            if section == "pushing":
+                # Orca sends pushall from its UI thread (connection result, keep-alive timer): read the active preset
+                # again, so a nozzle change without a new connect_printer never keeps the previous nozzle's presets.
+                # Adapted 2026-12-28 by bloodf from Creality Control crealitycontrol/agent.py at commit 5204c00
+                # (https://github.com/bloodf/crealitycontrol), GPL-3.0-only, Heitor Ramon Ribeiro (bloodf).
+                preset = _preset_model(target)
+                with self._lock:
+                    if generation == self._generation:
+                        self._preset = preset
+                        self._wake.set()
+                return 0
             reply = {
                 "command": "get_version",
                 "module": [{"name": "ota", "sw_ver": firmware}] if firmware else [],

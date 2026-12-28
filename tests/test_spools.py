@@ -18,6 +18,7 @@ sys.modules[package.__name__] = package
 spools = importlib.import_module(package.__name__ + ".spools")
 mesh = importlib.import_module(package.__name__ + ".mesh")
 core = importlib.import_module(package.__name__ + ".core")
+moonraker = importlib.import_module(package.__name__ + ".moonraker")
 
 NOW = 1_800_000_000.0
 
@@ -92,6 +93,18 @@ class AssociateTests(unittest.TestCase):
                 self.assertNotIn("spool", slot)
                 self.assertEqual(slot["reason"], name.split()[0])
 
+    def test_invalid_z_mod_slot_data_is_not_called_a_station_operation(self):
+        # Integration finding zmod-invalid-limit-reason: color_limit 17 gave "station" (readings held) to every claim.
+        for color in ({"color_limit": 17, "slots": []}, {"color_limit": 2, "slots": [{"ID": 1}, {"ID": 1}]}, None):
+            with self.subTest(color=color):
+                status = {"print_stats": {"state": "standby"}, **({"zmod_color": color} if color else {})}
+                view = moonraker.report(status)
+                self.assertEqual((view["station_count"], view["slots"]), (0, []))
+                result = self.result(view, rows=[row(sid, location=f"Bench A{sid}") for sid in (1, 9)])
+                self.assertEqual(result["slots"], {1: {"reason": "no_slot"}, 9: {"reason": "no_slot"}})
+        held = self.result({"station": "", "slots": station()["slots"]})
+        self.assertEqual(held["slots"], {2: {"reason": "station"}})
+
     def test_close_colour_is_accepted_but_never_used_to_choose(self):
         self.assertIn("spool", self.result(station(color="#F52F2C"))["slots"][2])
         unlocated = self.result(rows=[row(location="")])
@@ -127,6 +140,8 @@ class AssociateTests(unittest.TestCase):
 
         clock = lambda: NOW
         self.assertEqual(spools.read(None, "Bench", [], station())["state"], "absent")
+        self.assertEqual(spools.read(Reader({**snap(), "started": NOW - 60}), "Bench", [], station(), clock)["started"],
+                         NOW - 60)
         self.assertEqual(spools.read(Reader(snap()), "Bench", [], station(), clock)["slots"][2]["spool"]["id"], 7)
         for second in ({**snap(), "session": "s2"}, snap(gen=4), snap(ts=NOW - 5), {"state": "absent"}):
             with self.subTest(second=second):
@@ -158,6 +173,7 @@ class MeshReaderTests(unittest.TestCase):
         found = self.reader.snapshot()
         self.assertEqual((found["state"], found["session"], found["others"]),
                          ("running", self.spooler.session, {"workshop u1", "bench"}))
+        self.assertEqual(found["started"], self.spooler.started)
         registry = sys.modules[mesh.REGISTRY]
         self.assertNotIn("flashforgecontrol", registry.entries)
         self.assertEqual(registry.inbox.get("spooler", []), [])
@@ -183,9 +199,9 @@ class ProfilesTests(unittest.TestCase):
         self.result = spools.associate("Bench", [], station(), snap(), NOW)
         self.label = spools.target("Flashforge AD5X", "0.4,0.4")
 
-    def write(self, doc):
+    def write(self, doc, started=1):
         (self.data / "spooler" / "profiles.json").write_text(json.dumps(doc), encoding="utf-8")
-        return spools.read_profiles(self.storage)
+        return spools.read_profiles(self.storage, started)
 
     def doc(self, **over):
         return {"version": 1, "updated": 1, "filaments": {"37": {"Flashforge AD5X 0.4": "_local/spooler/Red PLA"}},
@@ -220,18 +236,35 @@ class ProfilesTests(unittest.TestCase):
         self.assertEqual(spools.tray_ids(stale, self.doc(), self.label), {})
         self.assertIsNone(spools.target("Flashforge AD5X", ""))
 
+    def test_only_a_file_written_in_the_running_spooler_session_counts(self):
+        # Integration finding c5-previous-session. Spooler writes "updated" as int(time.time()) and its mesh entry's
+        # "started" as time.time(), so a file written in the second the session started still counts.
+        started = 1_800_000_000.7
+        self.assertIsNotNone(self.write(self.doc(updated=1_800_000_000), started))
+        self.assertIsNotNone(self.write(self.doc(updated=1_800_000_900.5), started))
+        for doc in (self.doc(updated=1_799_999_999), self.doc(updated=1_800_000_000 - 3600),
+                    self.doc(updated="1800000001"), self.doc(updated=True), self.doc(updated=None),
+                    self.doc(updated=float("nan")), {k: v for k, v in self.doc().items() if k != "updated"}):
+            with self.subTest(doc=doc.get("updated", "missing")):
+                self.assertIsNone(self.write(doc, started))
+        for unknown in (None, True, "1800000000", float("inf")):
+            with self.subTest(started=unknown):
+                self.assertIsNone(self.write(self.doc(updated=1_800_000_001), unknown))
+
     def test_only_a_regular_bounded_file_in_spoolers_folder_is_read(self):
-        self.assertIsNone(spools.read_profiles(self.storage))
-        self.assertIsNone(spools.read_profiles(None))
-        self.assertIsNone(spools.read_profiles(Path(tempfile.gettempdir())))
+        self.assertIsNone(spools.read_profiles(self.storage, 1))
+        self.assertIsNone(spools.read_profiles(None, 1))
+        self.assertIsNone(spools.read_profiles(Path(tempfile.gettempdir()), 1))
+        (self.data / "spooler" / "profiles.json").write_text("{not json", encoding="utf-8")
+        self.assertIsNone(spools.read_profiles(self.storage, 1))
         (self.data / "spooler" / "profiles.json").write_bytes(b" " * (spools.PROFILES_MAX + 1))
-        self.assertIsNone(spools.read_profiles(self.storage))
+        self.assertIsNone(spools.read_profiles(self.storage, 1))
         if hasattr(os, "symlink"):
             target = self.data / "elsewhere.json"
             target.write_text(json.dumps(self.doc()), encoding="utf-8")
             (self.data / "spooler" / "profiles.json").unlink()
             os.symlink(target, self.data / "spooler" / "profiles.json")
-            self.assertIsNone(spools.read_profiles(self.storage))
+            self.assertIsNone(spools.read_profiles(self.storage, 1))
 
 
 class StationStageTests(unittest.TestCase):

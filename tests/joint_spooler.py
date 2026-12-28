@@ -174,7 +174,8 @@ class JointTests(unittest.TestCase):
         files = {name + ".json": {"filament_id": "SPLMATTERED"}}
         sp.publish_profiles({(31, "Flashforge AD5X 0.4 Nozzle"): name},
                             [{"target": "Flashforge AD5X 0.4 Nozzle", "label": "Flashforge AD5X 0.4"}], files)
-        profiles = spools.read_profiles(self.storage)
+        self.assertEqual(result["started"], sys.modules[mesh.REGISTRY].entries["spooler"]["started"])
+        profiles = spools.read_profiles(self.storage, result["started"])
         self.assertIsNotNone(profiles)
         label = spools.target("Flashforge AD5X", "0.4")
         links = spools.tray_ids(result, profiles, label)
@@ -185,9 +186,39 @@ class JointTests(unittest.TestCase):
         sp._bridge["profiles"] = None
         sp.publish_profiles({(31, "Flashforge AD5X 0.4 Nozzle"): name},
                             [{"target": "Flashforge AD5X 0.4 Nozzle", "label": "Flashforge AD5X"}], files)
-        self.assertEqual(spools.tray_ids(result, spools.read_profiles(self.storage), label), {})
+        self.assertEqual(spools.tray_ids(result, spools.read_profiles(self.storage, result["started"]), label), {})
         generic = json.loads(agent._status({"host": "192.0.2.1"}, view, {}))["print"]["ams"]["ams"][0]["tray"]
         self.assertEqual(generic[1]["tray_info_idx"], "OFDSrzZ8")
+        self.assert_read_only()
+
+    def test_profiles_written_before_this_spooler_session_are_not_proof(self):
+        # Spooler's real writer, with its clock an hour before this session started: a previous session's file.
+        name = "Generic PLA Matte Red @Flashforge AD5X 0.4"
+        files = {name + ".json": {"filament_id": "SPLMATTERED"}}
+        presets = ({(31, "Flashforge AD5X 0.4 Nozzle"): name},
+                   [{"target": "Flashforge AD5X 0.4 Nozzle", "label": "Flashforge AD5X 0.4"}], files)
+        self.spooler_reads()
+        result = self.ours()
+        label = spools.target("Flashforge AD5X", "0.4")
+        started = sys.modules[mesh.REGISTRY].entries["spooler"]["started"]
+        with mock.patch("time.time", return_value=started - 3600):
+            sp.publish_profiles(*presets)
+        self.assertLess(json.loads((self.data / "spooler" / "profiles.json").read_text())["updated"], int(started))
+        self.assertIsNone(spools.read_profiles(self.storage, result["started"]))
+        self.assertEqual(spools.tray_ids(result, spools.read_profiles(self.storage, result["started"]), label), {})
+        # Spooler rewrites the file once this session builds its presets (a fresh load starts with no cached doc).
+        sp._bridge["profiles"] = None
+        sp.publish_profiles(*presets)
+        self.assertEqual(spools.tray_ids(result, spools.read_profiles(self.storage, result["started"]), label),
+                         {2: "SPLMATTERED"})
+        # A new Spooler session makes the same file a previous session's file until Spooler writes it again.
+        self.leave()
+        self.leave = join_mesh(sp, self.data, session="second")
+        sp._peer["mesh"].started += 3600   # the next publish carries it, as a session started an hour later would
+        self.spooler_reads()
+        second = self.ours()
+        self.assertEqual(second["started"], sp._peer["mesh"].started)
+        self.assertIsNone(spools.read_profiles(self.storage, second["started"]))
         self.assert_read_only()
 
     def test_spooler_and_flashforge_reloads_leave_nothing_behind(self):

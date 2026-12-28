@@ -375,6 +375,38 @@ class AgentTests(unittest.TestCase):
                 self.agent.send_message_to_printer(FIRST, "{}", 0, 0), -7010
             )
 
+    def test_pushall_rereads_the_bound_preset_without_reconnecting(self):
+        # Integration finding c5-agent-preset-switch: 0.4 to 0.6 with only a pushall kept the 0.4 presets.
+        fields = {"printer_agent": "flashforgecontrol", "print_host": "http://10.8.0.1:8898",
+                  "printer_model": "Flashforge AD5X", "nozzle_diameter": "0.4"}
+        self.orca.host.preset_bundle = lambda: types.SimpleNamespace(
+            current_printer_preset=lambda: types.SimpleNamespace(config_value=fields.get))
+        pushall = '{"pushing":{"command":"pushall"}}'
+        with patch.object(self.module, "_probe", return_value=self.view):
+            self.assertEqual(self.connect(), 0)
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            fields["nozzle_diameter"] = "0.6"
+            self.assertEqual(self.agent.send_message_to_printer(FIRST, pushall, 0, 0), 0)
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.6"))
+            self.assertEqual(self.module._spooler_label(self.agent._preset, {"model": "Flashforge-AD5X"}),
+                             "flashforge ad5x 0.6")
+            # A pushall for another device changes nothing; a preset no longer bound here gives the generic profile.
+            fields["nozzle_diameter"] = "0.4"
+            self.assertEqual(self.agent.send_message_to_printer(SECOND, pushall, 0, 0), -1)
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.6"))
+            for key, value in (("print_host", "http://10.8.0.2:8898"), ("printer_agent", "other")):
+                with self.subTest(key=key):
+                    bound = dict(fields)
+                    fields[key] = value
+                    self.assertEqual(self.agent.send_message_to_printer(FIRST, pushall, 0, 0), 0)
+                    self.assertIsNone(self.agent._preset)
+                    fields.update(bound)
+            self.agent.send_message_to_printer(FIRST, pushall, 0, 0)
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            self.assertEqual(self.agent.disconnect_printer(), 0)
+            self.assertEqual(self.agent.send_message_to_printer(FIRST, pushall, 0, 0), -1)
+            self.assertIsNone(self.agent._preset)
+
     def test_late_queue_and_lan_reselection_cannot_report_old_printer(self):
         scheduled = queue.Queue()
         connection = []
@@ -470,12 +502,13 @@ class AgentTests(unittest.TestCase):
         (data / "spooler").mkdir()
         storage = data / "orca_plugins" / "plugin_data" / "flashforgecontrol"
         storage.mkdir(parents=True)
-        (data / "spooler" / "profiles.json").write_text(json.dumps({
-            "version": 1, "filaments": {"3": {"Flashforge AD5X 0.4": "_local/spooler/Red"}},
-            "ids": {"_local/spooler/Red": "SPLRED"}}), encoding="utf-8")
+        spooler = mesh.Mesh("spooler", "Spooler", "0.48.4")
+        profiles = {"version": 1, "updated": int(spooler.started),
+                    "filaments": {"3": {"Flashforge AD5X 0.4": "_local/spooler/Red"}},
+                    "ids": {"_local/spooler/Red": "SPLRED"}}
+        (data / "spooler" / "profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
         self.agent._folder = storage
         self.module.core.save(storage, {"printers": [dict(device, serial="s", code="c")], "active": FIRST})
-        spooler = mesh.Mesh("spooler", "Spooler", "0.48.4")
         self.addCleanup(spooler.leave)
         spooler.join(caps={"spool_source": {"v": 1, "source": "spoolman", "origin": "http://box:7912", "gen": 1,
                                             "ts": __import__("time").time(), "error": "", "rows": [
@@ -489,6 +522,12 @@ class AgentTests(unittest.TestCase):
         self.agent._preset = ("Flashforge AD5X", "0.6")
         self.assertEqual(self.agent._links(device, view, generation), {})
         self.agent._preset = ("Flashforge AD5X", "0.4")
+        # Integration finding c5-previous-session: a profiles.json from before this Spooler session is not proof.
+        (data / "spooler" / "profiles.json").write_text(
+            json.dumps({**profiles, "updated": int(spooler.started) - 3600}), encoding="utf-8")
+        self.assertEqual(self.agent._links(device, view, generation), {})
+        (data / "spooler" / "profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
+        self.assertEqual(self.agent._links(device, view, generation), {2: "SPLRED"})
         self.agent.on_unload()
         self.assertEqual(self.agent._links(device, view, self.agent._generation), {})
         self.assertNotIn("flashforgecontrol", sys.modules[mesh.REGISTRY].entries)

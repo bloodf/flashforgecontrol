@@ -67,7 +67,7 @@ O agente informa os slots do IFS da AD5X ou da estação de materiais da série 
 
 ## Bobinas com o Spooler
 
-Com o [Spooler](https://github.com/bloodf/spooler) carregado no mesmo OrcaSlicer, o cartão Materiais mostra o número da bobina, o nome e os gramas restantes ao lado de cada posição cuja bobina tem a localização `<nome da impressora> A<n>` no Spoolman (n = 1–16, o número da própria posição na impressora). **Use um nome de impressora que nenhuma outra impressora use no Spoolman.** O Flashforge Control apenas lê o estoque do Spooler. Ele nunca escreve no Spoolman, nunca vincula bobinas e nunca registra consumo. Quando a estação está ocupada, o estoque tem mais de 2 minutos, há dados conflitantes ou qualquer incerteza, a posição fica sem bobina e a aba Dispositivo mantém o perfil genérico. Sem o Spooler, todo o resto funciona como antes. Testado com impressoras simuladas e o Spooler v0.48.4, não em impressoras físicas. Veja [como funciona e seus limites](docs/spooler.md) (em inglês, com os textos em português).
+Com o [Spooler](https://github.com/bloodf/spooler) carregado no mesmo OrcaSlicer, o cartão Materiais mostra o número da bobina, o nome e os gramas restantes ao lado de cada posição cuja bobina tem a localização `<nome da impressora> A<n>` no Spoolman (n = 1–16, o número da própria posição na impressora). **Use um nome de impressora que nenhuma outra impressora use no Spoolman.** O Flashforge Control apenas lê o estoque do Spooler. Ele nunca escreve no Spoolman, nunca vincula bobinas e nunca registra consumo. Quando a estação está ocupada, o estoque tem mais de 2 minutos, há dados conflitantes ou qualquer incerteza, a posição fica sem bobina e a aba Dispositivo mantém o perfil genérico. A impressora não informa a identificação da bobina, então duas bobinas do mesmo material e de cor parecida trocadas de posição parecem iguais: confira-as na impressora depois de mover bobinas. Sem o Spooler, todo o resto funciona como antes. Testado com impressoras simuladas e o Spooler v0.48.4, não em impressoras físicas. Veja [como funciona e seus limites](docs/spooler.md) (em inglês, com os textos em português).
 
 ## Câmera
 
@@ -105,7 +105,7 @@ Cada plugin funciona sozinho. Flashforge Control e Creality Control estão dispo
 ## Créditos da integração com o Spooler
 
 - [Orca UI Foundation](https://github.com/bloodf/orca-ui-foundation) v6.1.1: o mesh de plugins vai sem alterações e o cálculo de diferença de cor foi copiado, ambos sob a licença MIT.
-- [Kobra Control](https://github.com/bloodf/kobracontrol) e [U1 Control](https://github.com/bloodf/u1control), do bloodf: os leitores do estoque do Spooler foram adaptados. [Spooler](https://github.com/bloodf/spooler), de Dan J Moore, Heitor Ramon Ribeiro e colaboradores: os formatos publicados são lidos sem alteração.
+- [Kobra Control](https://github.com/bloodf/kobracontrol) e [U1 Control](https://github.com/bloodf/u1control), do bloodf: os leitores do estoque do Spooler foram adaptados. [Creality Control](https://github.com/bloodf/crealitycontrol), do bloodf: a conferência da sessão do Spooler e a releitura do preset a cada `pushall` foram adaptadas para a aba Dispositivo. [Spooler](https://github.com/bloodf/spooler), de Dan J Moore, Heitor Ramon Ribeiro e colaboradores: os formatos publicados são lidos sem alteração.
 - [copersdann/flashforge-ifs-orca](https://github.com/copersdann/flashforge-ifs-orca), de copersdann (MIT): o texto das etapas da estação foi adaptado para explicar leituras retidas.
 
 ## Licença e autoria
