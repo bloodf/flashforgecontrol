@@ -522,7 +522,8 @@ class AgentTests(unittest.TestCase):
         generation = self.agent._generation
         self.assertEqual(self.agent._links(device, view, generation), {})   # no bound preset: generic
         self.agent._preset = ("Flashforge AD5X", "0.4")
-        self.assertEqual(self.agent._links(device, view, generation), {2: "SPLRED"})
+        self.assertEqual(self.agent._links(device, view, generation),
+                         {2: ("flashforge ad5x 0.4", "_local/spooler/Red", "SPLRED")})
         self.assertEqual(self.agent._links(device, view, generation + 1), {})
         self.agent._preset = ("Flashforge AD5X", "0.6")
         self.assertEqual(self.agent._links(device, view, generation), {})
@@ -532,7 +533,8 @@ class AgentTests(unittest.TestCase):
             json.dumps({**profiles, "updated": int(spooler.started) - 3600}), encoding="utf-8")
         self.assertEqual(self.agent._links(device, view, generation), {})
         (data / "spooler" / "profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
-        self.assertEqual(self.agent._links(device, view, generation), {2: "SPLRED"})
+        self.assertEqual(self.agent._links(device, view, generation),
+                         {2: ("flashforge ad5x 0.4", "_local/spooler/Red", "SPLRED")})
         self.agent.on_unload()
         self.assertEqual(self.agent._links(device, view, self.agent._generation), {})
         self.assertNotIn("flashforgecontrol", sys.modules[mesh.REGISTRY].entries)
@@ -583,8 +585,20 @@ class AgentTests(unittest.TestCase):
             return active[0]
 
         printers = types.SimpleNamespace(find_preset=presets.get)
-        self.orca.host.preset_bundle = lambda: types.SimpleNamespace(current_printer_preset=current,
-                                                                     printers=printers)
+        self.filaments = {}
+        for nozzle in ("0.4", "0.6"):
+            name = f"_local/spooler/Red@AD5X {nozzle}"
+            values = {"compatible_printers": f"Flashforge AD5X {nozzle} Nozzle",
+                      "filament_id": profiles["ids"][name]}
+            self.filaments[name] = types.SimpleNamespace(name=name, is_compatible=True, config_value=values.get)
+
+        def find(name):
+            reads.append(threading.current_thread())
+            return self.filaments.get(name)
+
+        bundle = types.SimpleNamespace(current_printer_preset=current, printers=printers,
+                                       filaments=types.SimpleNamespace(find_preset=find))
+        self.orca.host.preset_bundle = lambda: bundle
         raw = {"status": "ready", "model": "AD5X", "hasMatlStation": 1, "matlStationInfo": {
             "slotCnt": 4, "stateAction": 0, "stateStep": 0, "currentLoadSlot": 0, "slotInfos": [
                 {"slotId": i, "hasFilament": True, "materialName": "PLA", "materialColor": "#F82D29"}
@@ -592,6 +606,79 @@ class AgentTests(unittest.TestCase):
         view = self.module.core.report(raw)
         view["model"] = "Flashforge-AD5X"
         return presets, active, reads, view
+
+    def test_held_status_rechecks_the_edited_nozzle_and_root_before_delivery(self):
+        presets, active, reads, view = self.spooler_host()
+        scheduled = queue.Queue()
+        self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
+        seen = []
+        self.agent.set_on_local_message_fn(
+            lambda dev_id, raw: seen.append(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
+        with patch.object(self.module, "_probe", return_value=view):
+            self.assertEqual(self.connect(), 0)
+            scheduled.get(timeout=2)()  # connection
+            held = scheduled.get(timeout=2)
+            self.agent._wake.set()
+            held_again = scheduled.get(timeout=2)
+            active[0] = presets["Bench AD5X edited"]  # still compatible by inheritance
+            held()
+            held_again()
+            self.assertEqual(seen, ["OFDSrzZ8", "OFDSrzZ8"])
+            active[0] = presets["Bench AD5X"]
+            self.agent._wake.set()
+            scheduled.get(timeout=2)()
+            self.assertEqual(seen[-1], "SPL0000000004")
+            self.agent._wake.set()
+            held = scheduled.get(timeout=2)
+            active[0] = presets["Flashforge AD5X 0.6 Nozzle"]
+            held()
+            self.assertNotEqual(seen[-1], "SPL0000000004")
+        self.assertEqual(set(reads), {threading.main_thread()})
+
+    def test_host_filament_collection_is_checked_per_slot_at_delivery(self):
+        presets, active, reads, view = self.spooler_host()
+        scheduled = queue.Queue()
+        self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
+        seen = []
+        self.agent.set_on_local_message_fn(
+            lambda dev_id, raw: seen.append(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
+        name = "_local/spooler/Red@AD5X 0.4"
+        valid = self.filaments[name]
+        with patch.object(self.module, "_probe", return_value=view):
+            self.assertEqual(self.connect(), 0)
+            scheduled.get(timeout=2)()  # connection
+            for case, filament, expected in (
+                ("missing", None, "OFDSrzZ8"),
+                ("incompatible", types.SimpleNamespace(name=name, is_compatible=False, config_value=valid.config_value),
+                 "OFDSrzZ8"),
+                ("other root", types.SimpleNamespace(name=name, is_compatible=True, config_value={
+                    "compatible_printers": "Flashforge AD5X 0.4 Nozzle HS"}.get), "OFDSrzZ8"),
+                ("different id", types.SimpleNamespace(name=name, is_compatible=True, config_value={
+                    "compatible_printers": "Flashforge AD5X 0.4 Nozzle", "filament_id": "SPL0000000006"}.get),
+                 "OFDSrzZ8"),
+                ("id not exposed", types.SimpleNamespace(name=name, is_compatible=True, config_value={
+                    "compatible_printers": "Flashforge AD5X 0.4 Nozzle"}.get), "SPL0000000004"),
+                ("quoted root", types.SimpleNamespace(name=name, is_compatible=True, config_value={
+                    "compatible_printers": '"Flashforge AD5X 0.4 Nozzle"'}.get), "SPL0000000004"),
+                ("restored", valid, "SPL0000000004"),
+            ):
+                with self.subTest(case=case):
+                    held = scheduled.get(timeout=2)
+                    self.filaments[name] = filament
+                    held()
+                    self.assertEqual(seen[-1], expected)
+                self.agent._wake.set()
+        self.assertEqual(set(reads), {threading.main_thread()})
+
+    def test_missing_filament_does_not_break_other_slots(self):
+        _, _, _, view = self.spooler_host()
+        device = {"host": "10.8.0.1"}
+        label = "flashforge ad5x 0.4"
+        candidates = {1: (label, "_local/spooler/Missing", "SPLMISSING"),
+                      2: (label, "_local/spooler/Red@AD5X 0.4", "SPL0000000004")}
+        self.assertEqual(self.module._confirmed_ids(device, view, candidates), {2: "SPL0000000004"})
+        del self.orca.host.preset_bundle().filaments
+        self.assertEqual(self.module._confirmed_ids(device, view, candidates), {})
 
     def test_nozzle_switch_without_connect_or_pushall_follows_through_the_ui_queue(self):
         # Device contract A1/A4 (2026-12-28): OrcaSlicer switches to another nozzle's preset on the same address

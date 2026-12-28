@@ -15,9 +15,10 @@ except ModuleNotFoundError as exc:
 _api = getattr(orca, "printer_agent", None)
 
 
-def _preset_endpoint():
+def _preset_endpoint(preset=None):
     try:
-        preset = orca.host.preset_bundle().current_printer_preset()
+        if preset is None:
+            preset = orca.host.preset_bundle().current_printer_preset()
         if preset.config_value("printer_agent") != AGENT_ID:
             return ""
         host = preset.config_value("print_host")
@@ -170,22 +171,23 @@ def _root_printer(bundle, preset):
     return preset if preset is not None and getattr(preset, "is_system", None) is True else None
 
 
-def _preset_model(device):
-    """(printer_model, nozzle_diameter) of OrcaSlicer's selected printer preset when it is bound to this device.
-
-    None as well for a copy whose nozzle differs from the system preset it inherits: Spooler labels its presets by that
-    system preset and OrcaSlicer counts them compatible with the copy, so neither nozzle is proven."""
-    endpoint = _preset_endpoint()
+def _bound_preset(bundle, device):
+    """Return the bound printer's model and nozzle together with its system root."""
+    preset = bundle.current_printer_preset()
+    endpoint = _preset_endpoint(preset)
     if not endpoint or endpoint not in (device["host"], f"{device['host']}:{device.get('port', 8898)}"):
-        return None
+        return None, None
+    nozzle = preset.config_value("nozzle_diameter")
+    root = _root_printer(bundle, preset)
+    # Orca accepts an inherited filament even if the copy's edited nozzle differs from its system preset.
+    if root is not None and spools.first_nozzle(root.config_value("nozzle_diameter")) != spools.first_nozzle(nozzle):
+        return None, None
+    return (preset.config_value("printer_model"), nozzle), root
+
+
+def _preset_model(device):
     try:
-        bundle = orca.host.preset_bundle()
-        preset = bundle.current_printer_preset()
-        nozzle = preset.config_value("nozzle_diameter")
-        root = _root_printer(bundle, preset)
-        if root is not None and spools.first_nozzle(root.config_value("nozzle_diameter")) != spools.first_nozzle(nozzle):
-            return None
-        return preset.config_value("printer_model"), nozzle
+        return _bound_preset(orca.host.preset_bundle(), device)[0]
     except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
 
@@ -201,6 +203,37 @@ def _spooler_label(preset, view):
     elif model not in {spools.name_key(m.replace("-", " ")) for m in _MODEL_IDS.values()}:
         return None
     return spools.target(preset[0], preset[1])
+
+
+def _confirmed_ids(device, view, candidates):
+    """Recheck queued candidates on the UI thread, immediately before publishing the trays."""
+    try:
+        bundle = orca.host.preset_bundle()
+        preset, root = _bound_preset(bundle, device)
+        label = _spooler_label(preset, view)
+        if not label or root is None or not root.name:
+            return {}
+        roots = (root.name, json.dumps(root.name, ensure_ascii=False))
+        filaments = bundle.filaments
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return {}
+
+    links = {}
+    for sid, (queued_label, name, fid) in candidates.items():
+        if queued_label != label:
+            continue
+        try:
+            filament = filaments.find_preset(name)
+            if filament is None or filament.name != name or filament.is_compatible is not True:
+                continue
+            # Spooler publishes flat presets for one root. Orca may store filament_id outside the config.
+            if filament.config_value("inherits") or filament.config_value("compatible_printers") not in roots:
+                continue
+            if filament.config_value("filament_id") in (None, fid):
+                links[sid] = fid
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            continue
+    return links
 
 
 def _status(device, view, links=None):
@@ -350,7 +383,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
         set_on_subscribe_failure_fn = _unused_callback
         set_server_callback = _unused_callback
 
-        def _emit(self, generation, name, *args):
+        def _emit(self, generation, name, *args, trays=None):
             def deliver():
                 with self._lock:
                     if self._closed or generation != self._generation:
@@ -360,8 +393,18 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                         if device is None or not self._current(device, generation):
                             return
                     fn = self._callbacks.get(name)
-                    if fn is not None:
-                        fn(*args)
+                    if fn is None:
+                        return
+                    if trays is not None:
+                        view, candidates = trays
+                        if queue is None:
+                            links = {sid: fid for sid, (_, _, fid) in candidates.items()}
+                        else:
+                            links = _confirmed_ids(device, view, candidates)
+                        if links:
+                            fn(args[0], _status(device, view, links))
+                            return
+                    fn(*args)
 
             with self._lock:
                 queue = self._callbacks.get("queue")
@@ -515,7 +558,8 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     view = _probe(device)
                     if not self._current(device, generation):
                         continue
-                    status = _status(device, view, self._links(device, view, generation))
+                    status = _status(device, view)
+                    candidates = self._links(device, view, generation)
                 except _PROBE_ERRORS:
                     if connected is not False:
                         self._emit(
@@ -532,7 +576,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     if connected is not True:
                         self._emit(generation, "connection", 0, dev_id, "")
                     connected = True
-                    self._emit(generation, "status", dev_id, status)
+                    self._emit(generation, "status", dev_id, status, trays=(view, candidates) if candidates else None)
                 self._wake.wait(3)
 
         def _ask_preset(self, generation, device):
@@ -580,7 +624,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     return {}
                 names = [spools.name_key(d["name"]) for d in self._devices().values() if d["id"] != device["id"]]
                 result = spools.read(reader, device["name"], names, view)
-                return spools.tray_ids(result, spools.read_profiles(self._folder, result.get("started")), label)
+                return spools.tray_presets(result, spools.read_profiles(self._folder, result.get("started")), label)
             except Exception:  # noqa: BLE001 - optional profiles must never stop status updates
                 return {}
 

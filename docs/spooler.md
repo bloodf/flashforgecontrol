@@ -2,7 +2,7 @@
 
 Flashforge Control can show which Spoolman spool sits in each station slot when [Spooler](https://github.com/bloodf/spooler) runs in the same OrcaSlicer. The dashboard shows the spool number, name and grams left beside the physical slot. The Device tab can also report the Spooler preset of that spool to OrcaSlicer's filament sync. Everything here is read only.
 
-This was tested with simulated printers and a fake Spoolman against Spooler v0.48.4. It has not been tested on a physical Flashforge printer.
+This was tested with simulated printers and a fake Spoolman against Spooler v0.48.4 and v0.48.5. It has not been tested on a physical Flashforge printer.
 
 ## Without Spooler
 
@@ -72,10 +72,14 @@ Each printer refresh reads the stock again, so an edited, moved or removed spool
 
 When a slot shows a spool, the Device agent can report a Spooler preset as the tray's `tray_info_idx`. OrcaSlicer's **Synchronize filament list from AMS** then proposes that preset. This needs all of the following:
 
-1. OrcaSlicer's selected printer preset uses **Flashforge Control LAN** as its printer agent and points at this printer's address. The agent reads the preset's `printer_model` and `nozzle_diameter` when OrcaSlicer connects, on each `pushall` status request and, when OrcaSlicer provides its UI queue (`set_queue_on_main_fn`), once per status refresh on OrcaSlicer's UI thread. In the OrcaSlicer source reviewed, switching to another nozzle's preset for the same address calls neither `connect_printer` nor `pushall`, so the queued read is what notices it: the next status update after the UI runs the read uses the new nozzle, in either direction. Only one read waits on the UI at a time, so a busy UI never piles them up, and a read queued before a reconnection or unload is dropped. A host without that queue keeps the previous behaviour: the reading changes only on the next `pushall` or connection.
-   A user copy whose nozzle differs from the system preset it inherits (for example a copy of the 0.4 preset with the nozzle edited to 0.6) is not proof of either nozzle: Spooler labels its presets by that system preset, and OrcaSlicer counts them compatible with the copy. The tray keeps the generic profile. An unsaved nozzle edit on a system preset is not detected, because OrcaSlicer reports the edited values for it.
-2. The preset model is this printer's model. For a Moonraker connection, it must be one of the supported Flashforge models.
-3. Spooler's `<OrcaSlicer data folder>/spooler/profiles.json` is version 1, a regular file of at most 2 MiB, written during the Spooler session now running, and lists exactly one preset for the label `<model> <nozzle>`. The spool's own entry is checked first, then its filament's entry. The preset's filament ID comes from `ids`.
+1. The selected printer preset uses **Flashforge Control LAN**, points at this printer's address and matches the reported model. For Moonraker, the preset must name a supported Flashforge model.
+2. The first nozzle diameter matches the system printer preset at the root of the inheritance chain. For example, a copy of a 0.4 mm preset edited to 0.6 mm keeps generic profiles even if OrcaSlicer accepts the inherited filaments. An unsaved edit to the system preset itself can go undetected when OrcaSlicer exposes only the edited values.
+3. Spooler's `<OrcaSlicer data folder>/spooler/profiles.json` is version 1, a regular file of at most 2 MiB, written during the current Spooler session. It lists exactly one preset for the label `<model> <nozzle>`. The worker checks the spool's own entry first, then its filament's entry. It takes the preset name and the corresponding filament ID from the file.
+4. On hosts with a UI queue (`set_queue_on_main_fn`), the agent rechecks the active printer, system root and nozzle on the UI thread immediately before delivering the status. It looks up each candidate by name in OrcaSlicer's filament collection. The preset must be compatible, have no parent and name only the active system root in `compatible_printers`. This distinguishes roots such as HS and HF with the same model and nozzle. If the host exposes `filament_id` through `config_value`, it must match the file. Otherwise the ID comes from Spooler's map alone.
+
+A missing or incompatible preset leaves only that slot generic. The Materials card can still show its spool. If the UI cannot read the collection or identify the system root, all slots keep generic profiles.
+
+The agent also queues one printer preset read at a time to detect changes at the same address without a new connection or `pushall`. A delayed status can show generic profiles while the next refresh picks up the new nozzle. Reconnecting or unloading discards pending callbacks. On older hosts without a UI queue, the agent can only refresh the printer preset on connection or `pushall`. It uses Spooler's map without checking the live filament collection. Reconnect after changing presets on these hosts.
 
 Spooler names a printer by its model alone when it knows only one preset of that model. That label does not identify the nozzle, so it is not accepted. In that case, and in every other case without this proof, the tray keeps the generic Orca filament profile it had before. Always review the proposed presets before slicing.
 

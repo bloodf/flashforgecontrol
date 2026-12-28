@@ -402,9 +402,9 @@ def _preset(entry, label):
     return found.pop() if len(found) == 1 else ("" if found else None)
 
 
-def tray_ids(result, profiles, label):
-    """{slot id: filament_id} for slots holding an associated spool whose Spooler preset is listed for exactly this
-    printer label ("<model> <nozzle>"): the spool's own preset first, then its filament's. A label of the model alone
+def tray_presets(result, profiles, label):
+    """{slot id: (label, preset name, filament_id)} for associated spools matching exactly this printer label
+    ("<model> <nozzle>"): the spool's own preset first, then its filament's. A label of the model alone
     does not name the nozzle, so it never counts. {} without proof; the caller keeps its generic profile."""
     if result.get("state") != "ok" or not profiles or not label:
         return {}
@@ -421,5 +421,10 @@ def tray_ids(result, profiles, label):
                 break
         fid = profiles["ids"].get(preset) if preset else None
         if isinstance(fid, str) and _FILAMENT_ID.fullmatch(fid):
-            out[sid] = fid
+            out[sid] = (label, preset, fid)
     return out
+
+
+def tray_ids(result, profiles, label):
+    """Profile IDs from Spooler's map alone, without a host collection."""
+    return {sid: fid for sid, (_, _, fid) in tray_presets(result, profiles, label).items()}
