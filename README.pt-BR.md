@@ -65,6 +65,10 @@ O plugin não varre a rede, altera perfis, envia arquivos nem inicia impressões
 
 O agente informa os slots do IFS da AD5X ou da estação de materiais da série Creator 5 para a [sincronização manual de filamentos](docs/device.md#filament-sync). Ao usar **Sincronizar lista de filamentos do AMS**, confira cada posição, cor e perfil antes de fatiar. O fatiador pode atribuir um perfil padrão a um slot vazio ou desconhecido.
 
+## Bobinas com o Spooler
+
+Com o [Spooler](https://github.com/bloodf/spooler) carregado no mesmo OrcaSlicer, o cartão Materiais mostra o número da bobina, o nome e os gramas restantes ao lado de cada posição cuja bobina tem a localização `<nome da impressora> A<n>` no Spoolman (n = 1–16, o número da própria posição na impressora). **Use um nome de impressora que nenhuma outra impressora use no Spoolman.** O Flashforge Control apenas lê o estoque do Spooler. Ele nunca escreve no Spoolman, nunca vincula bobinas e nunca registra consumo. Quando a estação está ocupada, o estoque tem mais de 2 minutos, há dados conflitantes ou qualquer incerteza, a posição fica sem bobina e a aba Dispositivo mantém o perfil genérico. Sem o Spooler, todo o resto funciona como antes. Testado com impressoras simuladas e o Spooler v0.48.4, não em impressoras físicas. Veja [como funciona e seus limites](docs/spooler.md) (em inglês, com os textos em português).
+
 ## Câmera
 
 **Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. Ocultar a página ou trocar de trabalho desativa essa opção.
@@ -97,6 +101,12 @@ Use uma rede de confiança. O número de série e o código ficam no armazenamen
 | <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Ícone do Creality Control" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Acompanhe impressões na Creality e confira o CFS em firmwares compatíveis. | [Código](https://github.com/bloodf/crealitycontrol/tree/main) |
 
 Cada plugin funciona sozinho. Flashforge Control e Creality Control estão disponíveis como código-fonte.
+
+## Créditos da integração com o Spooler
+
+- [Orca UI Foundation](https://github.com/bloodf/orca-ui-foundation) v6.1.1: o mesh de plugins vai sem alterações e o cálculo de diferença de cor foi copiado, ambos sob a licença MIT.
+- [Kobra Control](https://github.com/bloodf/kobracontrol) e [U1 Control](https://github.com/bloodf/u1control), do bloodf: os leitores do estoque do Spooler foram adaptados. [Spooler](https://github.com/bloodf/spooler), de Dan J Moore, Heitor Ramon Ribeiro e colaboradores: os formatos publicados são lidos sem alteração.
+- [copersdann/flashforge-ifs-orca](https://github.com/copersdann/flashforge-ifs-orca), de copersdann (MIT): o texto das etapas da estação foi adaptado para explicar leituras retidas.
 
 ## Licença e autoria
 

@@ -4,3 +4,4 @@ ui/node_modules/
 .DS_Store
 dist/
 .ruff_cache/
+.deps/

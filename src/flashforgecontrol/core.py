@@ -332,6 +332,38 @@ def _station_name(raw, slots):
     return name if type(count) is int and count == 4 and ids <= {1, 2, 3, 4} else ""
 
 
+# Adapted 2026-12-28 by bloodf from _station_stage_text in copersdann/flashforge-ifs-orca at commit
+# 28ff3c02659e0c79a8c4f4374df231e8faf9e13f, plugin/flashforge_ifs.py lines 214-224, MIT License,
+# Copyright (c) 2026 copersdann (full text in licenses/flashforge-ifs-orca-LICENSE.txt and in the wheel).
+# Changes: structured codes instead of text, and labels only for the AD5X values documented in
+# Parallel-7/flashforge-api-docs@7e3bc8b endpoints_ad5x_1.2.1.yaml (stateAction 0 idle, 1 load, 2 unload,
+# 3 cancel). The Creator 5 reference documents no meanings, and Creator 5 Pro reports 4 and 5 during normal
+# printing, so those codes stay unlabeled. A missing or invalid code is None, shown as unknown.
+_AD5X_ACTIONS = {0: "idle", 1: "load", 2: "unload", 3: "cancel"}
+
+
+def _station_stage(raw, name):
+    """Raw station operation codes, a documented label and whether station data is withheld."""
+    station = raw.get("matlStationInfo")
+    if not isinstance(station, dict) or not isinstance(station.get("slotInfos"), list):
+        return None
+
+    def code(key):
+        value = station.get(key)
+        return value if type(value) is int and 0 <= value <= 9999 else None
+
+    action = code("stateAction")
+    model = str(raw.get("model", "")).casefold().removeprefix("flashforge ")
+    present = raw.get("hasMatlStation", 1)
+    return {
+        "action": action,
+        "step": code("stateStep"),
+        "slot": code("currentLoadSlot") or None,
+        "label": _AD5X_ACTIONS.get(action, "") if model == "ad5x" else "",
+        "held": not name and type(present) is int and present == 1,
+    }
+
+
 def report(d):
     def text(key, limit=120):
         return str(d.get(key) or "")[:limit]
@@ -466,6 +498,7 @@ def report(d):
         return value == "open" if value in ("open", "close") else None
 
     light = switch("lightStatus")
+    station_name = _station_name(d, slots)
     return {
         "model": text("model"),
         "light": light,
@@ -485,7 +518,8 @@ def report(d):
         "disk_remaining": num(d.get("remainingDiskSpace")),
         "error": text("errorCode", 64),
         "slots": slots,
-        "station": _station_name(d, slots),
+        "station": station_name,
+        "station_stage": _station_stage(d, station_name),
         "temperatures": temps,
         "nozzles": num(d.get("nozzleCnt")),
     }

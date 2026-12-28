@@ -52,6 +52,15 @@ class PackageTest(unittest.TestCase):
                 )
             for vendor in ("Orca-UI-Foundation", "Manrope", "Vue", "RekaUI"):
                 self.assertTrue(wheel.read(f"{info}/licenses/{vendor}.txt"))
+            ifs = wheel.read(f"{info}/licenses/flashforge-ifs-orca-LICENSE.txt").decode()
+            self.assertIn("Copyright (c) 2026 copersdann", ifs)
+            self.assertIn("THE SOFTWARE IS PROVIDED \"AS IS\"", ifs)
+            self.assertIn(b"Copyright (c) 2026 bloodf", wheel.read("flashforgecontrol/spools.py"))
+            self.assertIn(b"copersdann", wheel.read("flashforgecontrol/core.py"))
+            self.assertEqual(
+                wheel.read("flashforgecontrol/mesh.py"),
+                (ROOT / "ui/node_modules/@orca-plugins/ui-foundation/python/slim/mesh.py").read_bytes(),
+            )
             self.assertIn(
                 b"https://github.com/bloodf/flashforgecontrol",
                 wheel.read(f"{info}/METADATA"),

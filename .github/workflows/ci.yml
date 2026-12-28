@@ -20,6 +20,16 @@ jobs:
           persist-credentials: false
       - name: Check for private details
         run: sh scripts/check-privacy.sh
+      # Spooler v0.48.4 for tests/joint_spooler.py: its real producer and plugin mesh beside this plugin.
+      # Pinned to the release commit and kept outside src/, so it never enters the build or the wheel.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          repository: bloodf/spooler
+          ref: c0d16f2cb1bf65ad8a67fba96be676fb7e552325 # v0.48.4
+          path: .deps/spooler
+      - name: Spooler under test
+        run: git -C .deps/spooler log -1 --format='Spooler %H %s'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -34,6 +44,8 @@ jobs:
       - name: Verify the committed page
         run: git diff --exit-code -- src/flashforgecontrol/index.html
       - name: Build and test with simulated printers
+        env:
+          SPOOLER_SRC: ${{ github.workspace }}/.deps/spooler
         run: |
           test -x "$CHROME_PATH"
           python3 scripts/build.py

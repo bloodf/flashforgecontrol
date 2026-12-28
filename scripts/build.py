@@ -51,6 +51,11 @@ def build():
     for name in ("LICENSE", "NOTICE.md"):
         files[f"{info}/licenses/{name}"] = (ROOT / name).read_bytes()
     vendor = ROOT / "ui" / "node_modules" / "@orca-plugins" / "ui-foundation"
+    # mesh.py is the foundation's python/slim/mesh.py, copied unchanged from the pinned ui/package.json tag.
+    if (SRC / "mesh.py").read_bytes() != (vendor / "python" / "slim" / "mesh.py").read_bytes():
+        raise SystemExit("src/flashforgecontrol/mesh.py differs from Orca UI Foundation's python/slim/mesh.py.")
+    for path in sorted((ROOT / "licenses").glob("*.txt")):
+        files[f"{info}/licenses/{path.name}"] = path.read_bytes()
     files[f"{info}/licenses/Orca-UI-Foundation.txt"] = (vendor / "LICENSE").read_bytes()
     notices = sorted((vendor / "licenses").glob("*.txt"))
     if len(notices) < 12:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import orca
 
-from . import core, moonraker, project
+from . import core, moonraker, project, spools
 from .agent import FlashforgeAgent
 
 VERSION = "0.1.0"
@@ -72,6 +72,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         self.confirmations = {}
         self.folder = None
         self.config = None
+        self.stock = spools.Reader(VERSION)
         try:
             self.folder = orca.host.plugin.storage()
             self.config = core.load(self.folder)
@@ -82,6 +83,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         self.closed.set()
         self.revoked.set()
         self.confirmations.clear()
+        self.stock = None
 
     def public(self):
         return {
@@ -257,6 +259,12 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             ),
         }
 
+    def _with_spools(self, printer, view):
+        # Read-only: Spooler's stock on the plugin mesh, shown beside the station slots it names exactly.
+        names = [spools.name_key(p["name"]) for p in self.config["printers"] if p["id"] != printer["id"]]
+        result = spools.read(getattr(self, "stock", None), printer["name"], names, view)
+        return {**view, "spools": spools.panel(result, printer)}
+
     def _handle(self, message, cancel):
         kind = message.get("type")
         if kind in ("refresh", "files", "camera", "prepare_command", "confirm_command"):
@@ -264,12 +272,12 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             if printer.get("kind") == "moonraker":
                 if kind != "refresh":
                     raise ValueError("Read-only Moonraker connection")
-                return core.redact(moonraker.read(printer), (printer["host"],))
+                return core.redact(self._with_spools(printer, moonraker.read(printer)), (printer["host"],))
             if kind in ("refresh", "files"):
                 result = (
                     core.files(printer)
                     if kind == "files"
-                    else core.report(core.detail(printer))
+                    else self._with_spools(printer, core.report(core.detail(printer)))
                 )
                 return core.redact(
                     result, (printer["serial"], printer["code"], printer["host"])

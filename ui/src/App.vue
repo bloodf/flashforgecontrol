@@ -146,6 +146,37 @@ const strings = {
     cancelAction: "Keep printer",
     confirmRemove: "Remove printer",
     preparing: "Preparing…",
+    spoolHint: "Spool details come from Spooler, read only. A spool appears beside a slot when its Spoolman location is “{name} A1” to “{name} A16” and this printer name is unique in Spoolman.",
+    spoolState: {
+      absent: "Spooler isn't running in this OrcaSlicer. Spool details are unavailable.",
+      waiting: "Waiting for Spooler to read Spoolman. Open Spooler to refresh its stock.",
+      stale: "Spooler's stock is more than 2 minutes old. Open Spooler to refresh it. No spool is shown meanwhile.",
+      update: "This Spooler version doesn't share its stock. Update Spooler.",
+      not_spoolman: "Spooler's spool source isn't Spoolman, so no spool is shown.",
+      invalid_origin: "Spooler's Spoolman address can't be verified, so no spool is shown.",
+      error: "Spooler couldn't read Spoolman, so no spool is shown.",
+      invalid: "Spooler's stock couldn't be read, so no spool is shown.",
+      changed: "Spooler's stock changed during the reading. The next reading updates it.",
+      name_conflict: "Another printer uses this name. Give each printer a unique name in Spoolman to see its spools.",
+    },
+    spoolReason: {
+      duplicate: "More than one spool has this location",
+      ambiguous: "This location is also another printer's name",
+      station: "Station readings held",
+      no_slot: "The printer doesn't report this position",
+      empty: "Slot not reported as loaded",
+      incomplete: "Spool or slot details missing",
+      material: "Material differs from the printer",
+      colour: "Color differs from the printer",
+    },
+    position: "Position",
+    spoolLabel: "Spool",
+    stationHeld: "Station readings held while the station reports an operation",
+    stationCode: "Station code",
+    stages: { idle: "Idle", load: "Loading", unload: "Unloading", cancel: "Canceling" },
+    stageUnknown: "No documented meaning",
+    notReported: "not reported",
+    loadSlot: "load slot",
   },
   pt: {
     connectionType: "Tipo de conexão",
@@ -293,6 +324,37 @@ const strings = {
     cancelAction: "Manter impressora",
     confirmRemove: "Remover impressora",
     preparing: "Preparando…",
+    spoolHint: "Os dados das bobinas vêm do Spooler, somente leitura. Uma bobina aparece ao lado da posição quando a localização no Spoolman é “{name} A1” a “{name} A16” e o nome desta impressora é único no Spoolman.",
+    spoolState: {
+      absent: "O Spooler não está em execução neste OrcaSlicer. Os dados das bobinas estão indisponíveis.",
+      waiting: "Aguardando o Spooler ler o Spoolman. Abra o Spooler para atualizar o estoque.",
+      stale: "O estoque do Spooler tem mais de 2 minutos. Abra o Spooler para atualizá-lo. Nenhuma bobina é exibida até lá.",
+      update: "Esta versão do Spooler não compartilha o estoque. Atualize o Spooler.",
+      not_spoolman: "A origem das bobinas no Spooler não é o Spoolman, então nenhuma bobina é exibida.",
+      invalid_origin: "Não foi possível verificar o endereço do Spoolman no Spooler, então nenhuma bobina é exibida.",
+      error: "O Spooler não conseguiu ler o Spoolman, então nenhuma bobina é exibida.",
+      invalid: "Não foi possível ler o estoque do Spooler, então nenhuma bobina é exibida.",
+      changed: "O estoque do Spooler mudou durante a leitura. A próxima leitura o atualiza.",
+      name_conflict: "Outra impressora usa este nome. Dê um nome único a cada impressora no Spoolman para ver as bobinas.",
+    },
+    spoolReason: {
+      duplicate: "Mais de uma bobina tem esta localização",
+      ambiguous: "Esta localização também é o nome de outra impressora",
+      station: "Leituras da estação retidas",
+      no_slot: "A impressora não informa esta posição",
+      empty: "Posição não informada como carregada",
+      incomplete: "Faltam dados da bobina ou da posição",
+      material: "Material diferente do informado pela impressora",
+      colour: "Cor diferente da informada pela impressora",
+    },
+    position: "Posição",
+    spoolLabel: "Bobina",
+    stationHeld: "Leituras da estação retidas enquanto a estação informa uma operação",
+    stationCode: "Código da estação",
+    stages: { idle: "Ociosa", load: "Carregando", unload: "Descarregando", cancel: "Cancelando" },
+    stageUnknown: "Sem significado documentado",
+    notReported: "não informado",
+    loadSlot: "posição em carga",
   },
 };
 const language = ref(
@@ -349,6 +411,30 @@ function filamentMatch(slot) {
   if (!matches.length) return t.value.noFilamentMatch;
   return t.value.sameFilament + " · " + matches.map(s => "#" + s.id).join(", ");
 }
+const spoolPanel = computed(() => {
+  const panel = status.value?.spools;
+  const family = selected.value?.kind === "moonraker" ? "flashforge-moonraker" : "flashforge-lan";
+  return panel?.plugin === "flashforgecontrol" && panel.family === family ? panel : null;
+});
+function spoolFor(id) { return spoolPanel.value?.slots.find(s => s.slot === id) || null; }
+const spoolExtra = computed(() => (spoolPanel.value?.slots || []).filter(s => !status.value?.slots?.some(x => x.id === s.slot)));
+const spoolNote = computed(() => {
+  const state = spoolPanel.value?.state;
+  return state && state !== "ok" ? t.value.spoolState[state] || t.value.unknown : "";
+});
+const spoolHint = computed(() => t.value.spoolHint.replaceAll("{name}", selected.value?.name || ""));
+function grams(value) {
+  return Math.round(value).toLocaleString(language.value === "pt" ? "pt-BR" : "en") + " g";
+}
+const stageText = computed(() => {
+  const s = status.value?.station_stage;
+  if (!s || (!s.held && !s.action && !s.step && !s.slot)) return "";
+  const code = (v) => (v == null ? t.value.notReported : v);
+  const raw = "stateAction=" + code(s.action) + " · stateStep=" + code(s.step) +
+    (s.slot ? " · " + t.value.loadSlot + " " + s.slot : "");
+  return (s.held ? t.value.stationHeld : t.value.stationCode) + ": " +
+    (s.label ? t.value.stages[s.label] : t.value.stageUnknown) + " (" + raw + ")";
+});
 function hidden() {
   if (document.hidden) {
     closeConfirm();
@@ -909,6 +995,7 @@ onUnmounted(() => {
         </div>
         <section class="panel">
           <h2>{{ t.materials }}</h2>
+          <p v-if="stageText" class="hint stage">{{ stageText }}</p>
           <ul v-if="status?.slots?.length" class="slots">
             <li v-for="slot in status.slots" :key="slot.id">
               <div class="slot-title">
@@ -921,9 +1008,18 @@ onUnmounted(() => {
                 v-if="slot.active"
                 >{{ t.active }}</small
               >
+              <span v-if="spoolFor(slot.id)?.spool" class="spool"
+                ><b>{{ t.spoolLabel }} #{{ spoolFor(slot.id).spool.id }}</b> {{ spoolFor(slot.id).spool.name }}
+                <span>{{ grams(spoolFor(slot.id).spool.remaining) }}</span></span
+              ><small v-else-if="spoolFor(slot.id)" class="hint">{{ t.spoolReason[spoolFor(slot.id).reason] || t.unknown }}</small>
             </li>
           </ul>
           <p v-else class="hint">{{ t.noData }}</p>
+          <p v-for="extra in spoolExtra" :key="'spool-' + extra.slot" class="hint">
+            {{ t.position }} A{{ extra.slot }}: {{ t.spoolReason[extra.reason] || t.unknown }}
+          </p>
+          <p v-if="spoolNote" class="hint" role="status">{{ spoolNote }}</p>
+          <p v-if="spoolPanel && spoolPanel.state !== 'absent'" class="hint">{{ spoolHint }}</p>
         </section>
         <section class="panel">
           <h2>{{ t.project }}</h2><p class="hint">{{ t.projectNote }}</p>

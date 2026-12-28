@@ -41,7 +41,7 @@ def _percent_fields(payload, view, fields):
             payload[dest] = int(value / divisor)
 
 
-from . import core, moonraker
+from . import core, moonraker, spools
 
 AGENT_ID = "flashforgecontrol"
 _MODEL_IDS = {
@@ -93,8 +93,9 @@ _GENERIC = {
 }
 
 
-def _tray(index, material="", color=""):
-    preset = _GENERIC.get(material, "") if color else ""
+def _tray(index, material="", color="", spooler_id=""):
+    # spooler_id: the filament_id of the Spooler preset proven for this slot's spool (spools.tray_ids).
+    preset = (spooler_id or _GENERIC.get(material, "")) if color else ""
     tray = {
         "id": str(index),
         "tag_uid": "0000000000000000",
@@ -109,7 +110,8 @@ def _tray(index, material="", color=""):
     return tray
 
 
-def _ams(view):
+def _ams(view, links=None):
+    links = links or {}
     units, bits = [], 0
     if view.get("station_count"):
         count = view["station_count"]
@@ -118,7 +120,8 @@ def _ams(view):
             for slot in view["slots"]:
                 index = slot["id"] - 1
                 if index // 4 == unit and slot.get("present") is True:
-                    trays[index % 4] = _tray(index % 4, slot["material"].strip().upper(), slot["color"])
+                    trays[index % 4] = _tray(index % 4, slot["material"].strip().upper(), slot["color"],
+                                             links.get(slot["id"], ""))
                     bits |= 1 << index
             units.append({"id": str(unit), "info": "0002", "display_name": "Z-Mod", "tray": trays})
     elif view.get("station"):
@@ -127,7 +130,7 @@ def _ams(view):
             if slot.get("present") is not True:
                 continue
             index = slot["id"] - 1
-            trays[index] = _tray(index, slot["material"].strip().upper(), slot["color"])
+            trays[index] = _tray(index, slot["material"].strip().upper(), slot["color"], links.get(slot["id"], ""))
             bits |= 1 << index
         units.append(
             {"id": "0", "info": "0002", "display_name": view["station"], "tray": trays}
@@ -153,10 +156,35 @@ def _probe(device):
     return view
 
 
-def _status(device, view):
+def _preset_model(device):
+    """(printer_model, nozzle_diameter) of OrcaSlicer's selected printer preset when it is bound to this device."""
+    endpoint = _preset_endpoint()
+    if not endpoint or endpoint not in (device["host"], f"{device['host']}:{device.get('port', 8898)}"):
+        return None
+    try:
+        preset = orca.host.preset_bundle().current_printer_preset()
+        return preset.config_value("printer_model"), preset.config_value("nozzle_diameter")
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _spooler_label(preset, view):
+    """Spooler's "<model> <nozzle>" label for the bound preset, only when its model is this device's."""
+    if not preset or not isinstance(preset[0], str):
+        return None
+    model = spools.name_key(preset[0])
+    if view.get("model"):
+        if model != spools.name_key(view["model"].replace("-", " ")):
+            return None
+    elif model not in {spools.name_key(m.replace("-", " ")) for m in _MODEL_IDS.values()}:
+        return None
+    return spools.target(preset[0], preset[1])
+
+
+def _status(device, view, links=None):
     payload = {
         "command": "push_status",
-        "ams": _ams(view),
+        "ams": _ams(view, links),
         "msg": 0,
         "sequence_id": "0",
         "support_mqtt_alive": True,
@@ -214,6 +242,8 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             self._folder = None
             self._closed = False
             self._callbacks = {}
+            self._stock = None
+            self._preset = None
 
         def get_name(self):
             return "Flashforge Control LAN"
@@ -232,17 +262,21 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             )
 
         def on_load(self):
+            from . import VERSION
+
             try:
                 storage = orca.host.plugin.storage()
                 self._folder = Path(storage) if storage else None
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 self._folder = None
+            self._stock = spools.Reader(VERSION)
 
         def on_unload(self):
             with self._lock:
                 self._closed = True
                 self._detach()
                 self._callbacks.clear()
+                self._stock = None
 
         def _devices(self):
             folder = self._folder
@@ -395,14 +429,17 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                 or params.use_ssl
             ):
                 return -1
+            preset = _preset_model(device)
             with self._lock:
                 if self._closed:
                     return -1
                 if self._target == device and self._selected == params.dev_id:
+                    self._preset = preset
                     return 0
                 self._detach()
                 self._selected = params.dev_id
                 self._target = device
+                self._preset = preset
                 if self._worker is None:
                     worker = Thread(
                         target=self._poll, daemon=True, name=AGENT_ID + "-device"
@@ -420,6 +457,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             self._generation += 1
             self._target = None
             self._firmware = ""
+            self._preset = None
             self._wake.set()
 
         def disconnect_printer(self):
@@ -453,7 +491,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     view = _probe(device)
                     if not self._current(device, generation):
                         continue
-                    status = _status(device, view)
+                    status = _status(device, view, self._links(device, view, generation))
                 except _PROBE_ERRORS:
                     if connected is not False:
                         self._emit(
@@ -472,6 +510,22 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     connected = True
                     self._emit(generation, "status", dev_id, status)
                 self._wake.wait(3)
+
+        def _links(self, device, view, generation):
+            # Read-only: Spooler's stock and profiles.json; {} keeps the generic profiles.
+            with self._lock:
+                reader, preset = self._stock, self._preset
+                if generation != self._generation:
+                    return {}
+            try:
+                label = _spooler_label(preset, view)
+                if reader is None or label is None:
+                    return {}
+                names = [spools.name_key(d["name"]) for d in self._devices().values() if d["id"] != device["id"]]
+                result = spools.read(reader, device["name"], names, view)
+                return spools.tray_ids(result, spools.read_profiles(self._folder), label)
+            except Exception:  # noqa: BLE001 - optional profiles must never stop status updates
+                return {}
 
         def _job_target(self, params):
             if params.connection_type != "lan":

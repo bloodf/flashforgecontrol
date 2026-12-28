@@ -260,6 +260,21 @@ p {
   color: #a6532d;
 }
 .dark .slots small:not(.hint) { color: #efa878; }
+.slots .spool {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.slots .spool span {
+  color: #756e69;
+}
+.dark .slots .spool span {
+  color: #aaa29d;
+}
+.stage {
+  overflow-wrap: anywhere;
+}
 .settings .toggle {
   display: flex;
   align-items: center;

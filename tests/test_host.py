@@ -395,5 +395,45 @@ class HostTests(unittest.TestCase):
             "port": 7126, "commands": False,
         })
 
+    def test_refresh_shows_spooler_stock_read_only_and_reloads_cleanly(self):
+        from flashforgecontrol import mesh
+
+        station = {"model": "AD5X", "status": "ready", "hasMatlStation": 1, "matlStationInfo": {
+            "slotCnt": 4, "stateAction": 0, "stateStep": 0, "currentLoadSlot": 0, "slotInfos": [
+                {"slotId": i, "hasFilament": True, "materialName": "PLA", "materialColor": "#F82D29"}
+                for i in (1, 2, 3, 4)]}}
+        rows = [{"id": 7, "filament_id": 3, "name": "Matte Red", "material": "PLA", "colour": "F82D29",
+                 "colours": [], "remaining": 640.0, "location": "bench a2"},
+                {"id": 8, "filament_id": 4, "name": "Shelf", "material": "PLA", "colour": "F82D29",
+                 "colours": [], "remaining": 10.0, "location": "Shelf"}]
+        spooler = mesh.Mesh("spooler", "Spooler", "0.48.4")
+        self.addCleanup(spooler.leave)
+
+        def refresh(rid):
+            with patch.object(plugin.core, "detail", return_value=station):
+                return self.send(id=rid, type="refresh", printer=self.pid)["result"]["spools"]
+
+        self.assertEqual(refresh(20), {"state": "absent", "plugin": "flashforgecontrol",
+                                       "family": "flashforge-lan", "port": 8898, "slots": []})
+        source = {"v": 1, "source": "spoolman", "origin": "http://spoolman.invalid:7912", "gen": 1,
+                  "ts": time.time(), "rows": rows, "error": ""}
+        spooler.join(caps={"spool_source": source})
+        shown = refresh(21)
+        self.assertEqual(shown["slots"], [{"slot": 2, "spool": {"id": 7, "name": "Matte Red", "remaining": 640.0}}])
+        self.assertNotIn("spoolman.invalid", json.dumps(shown))
+        self.assertNotIn("Shelf", json.dumps(shown))
+        spooler.update(caps={"spool_source": {**source, "ts": time.time(), "rows": rows[1:]}})
+        self.assertEqual(refresh(22)["slots"], [])
+        spooler.update(caps={"spool_source": {**source, "ts": time.time() - 200}})
+        self.assertEqual(refresh(23)["state"], "stale")
+        self.page.on_unload()
+        self.assertIsNone(self.page.stock)
+        self.page.on_load()
+        spooler.update(caps={"spool_source": {**source, "ts": time.time()}})
+        self.assertEqual(refresh(24)["slots"][0]["spool"]["id"], 7)
+        registry = sys.modules[mesh.REGISTRY]
+        self.assertEqual(sorted(registry.entries), ["spooler"])
+        self.assertEqual(registry.inbox.get("spooler", []), [])
+
 if __name__ == "__main__":
     unittest.main()

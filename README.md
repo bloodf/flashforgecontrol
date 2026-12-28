@@ -81,13 +81,19 @@ The adapter reports status without scanning the network or editing your presets.
 
 The agent reports slots from the AD5X IFS or the Creator 5 series material station for [manual filament sync](docs/device.md#filament-sync). When you use **Synchronize filament list from AMS**, verify each position, color and profile in OrcaSlicer before slicing. An empty or unknown slot can receive a default profile from the slicer.
 
+## Spool details with Spooler
+
+With [Spooler](https://github.com/bloodf/spooler) loaded in the same OrcaSlicer, the Materials card shows the spool number, name and grams left beside each slot whose spool has the Spoolman location `<printer name> A<n>` (n = 1–16, the printer's own slot number). **Use a printer name that no other printer uses in Spoolman.** Flashforge Control only reads Spooler's stock. It never writes to Spoolman, links spools or books usage. When the station is busy, the stock is older than 2 minutes, data conflicts or anything is uncertain, the slot shows no spool and the Device tab keeps the generic profile. Without Spooler, everything else works as before. Tested with simulated printers and Spooler v0.48.4, not on physical printers. See [how it works and its limits](docs/spooler.md).
+
 ## Protocol and credits
 
 - [OrcaSlicer Flashforge implementation](https://github.com/OrcaSlicer/OrcaSlicer/blob/main/src/slic3r/Utils/Flashforge.cpp)
 - [Flashforge API specifications](https://github.com/Parallel-7/flashforge-api-docs/tree/main/endpoints), including 5M 3.2.7, AD5X 1.2.1 and Creator 5 1.9.2.
 - [AD5X Home Assistant configuration](https://github.com/Theliel/HomeAssistant-FlashForge-AD5X/blob/main/packages/ff_ad5x.yaml), which documents `jobCtl_cmd` with an empty `jobID`.
 - [Spooler issue #236](https://github.com/bloodf/spooler/issues/236) and its Flashforge adapter and Creator 5 Pro fixtures, which informed status and slot parsing.
-- [Orca UI Foundation](https://github.com/bloodf/orca-ui-foundation), pinned to v6.1.1.
+- [Orca UI Foundation](https://github.com/bloodf/orca-ui-foundation), pinned to v6.1.1. Its plugin mesh is bundled unchanged, and its color difference code is copied, both under the MIT License.
+- [Kobra Control](https://github.com/bloodf/kobracontrol) and [U1 Control](https://github.com/bloodf/u1control) by bloodf, whose Spooler stock readers were adapted for the [Spooler integration](docs/spooler.md), and [Spooler](https://github.com/bloodf/spooler) by Dan J Moore, Heitor Ramon Ribeiro and contributors, whose published formats it reads.
+- [copersdann/flashforge-ifs-orca](https://github.com/copersdann/flashforge-ifs-orca) by copersdann (MIT), whose station stage text was adapted to explain held station readings.
 
 ## 🧩 More plugins by bloodf
 

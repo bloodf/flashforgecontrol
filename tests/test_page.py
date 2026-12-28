@@ -41,6 +41,14 @@ class PageTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("Moonraker page passed", done.stdout)
 
+    def test_spooler_stock_on_a_narrow_window(self):
+        done = subprocess.run(
+            ["node", "test-spool-page.mjs"], cwd=ROOT / "ui",
+            capture_output=True, text=True, timeout=45, check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Spool page passed", done.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

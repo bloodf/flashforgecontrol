@@ -445,6 +445,54 @@ class AgentTests(unittest.TestCase):
         emitted.assert_not_called()
         self.assertEqual(self.connect(), -1)
 
+    def test_spooler_preset_fills_a_tray_only_with_proof(self):
+        mesh = self.module.spools._mesh
+        raw = {"status": "ready", "model": "AD5X", "hasMatlStation": 1, "matlStationInfo": {
+            "slotCnt": 4, "stateAction": 0, "stateStep": 0, "currentLoadSlot": 0, "slotInfos": [
+                {"slotId": i, "hasFilament": True, "materialName": "PLA", "materialColor": "#F82D29"}
+                for i in (1, 2, 3, 4)]}}
+        view = self.module.core.report(raw)
+        view["model"] = "Flashforge-AD5X"
+        device = {"id": FIRST, "name": "Bench", "host": "10.8.0.1"}
+        trays = lambda links: json.loads(self.module._status(device, view, links))["print"]["ams"]["ams"][0]["tray"]
+        self.assertEqual([t["tray_info_idx"] for t in trays({2: "SPLRED"})], ["OFDSrzZ8", "SPLRED", "OFDSrzZ8", "OFDSrzZ8"])
+        self.assertEqual({t["tray_info_idx"] for t in trays({})}, {"OFDSrzZ8"})
+
+        label = self.module._spooler_label
+        self.assertEqual(label(("Flashforge AD5X", "0.4"), view), "flashforge ad5x 0.4")
+        self.assertIsNone(label(("Flashforge Creator 5", "0.4"), view))
+        self.assertIsNone(label(None, view))
+        self.assertEqual(label(("Flashforge AD5X", "0.4"), {"model": ""}), "flashforge ad5x 0.4")
+        self.assertIsNone(label(("Snapmaker U1", "0.4"), {"model": ""}))
+
+        data = self.folder / "OrcaSlicer"
+        (data / "system").mkdir(parents=True)
+        (data / "spooler").mkdir()
+        storage = data / "orca_plugins" / "plugin_data" / "flashforgecontrol"
+        storage.mkdir(parents=True)
+        (data / "spooler" / "profiles.json").write_text(json.dumps({
+            "version": 1, "filaments": {"3": {"Flashforge AD5X 0.4": "_local/spooler/Red"}},
+            "ids": {"_local/spooler/Red": "SPLRED"}}), encoding="utf-8")
+        self.agent._folder = storage
+        self.module.core.save(storage, {"printers": [dict(device, serial="s", code="c")], "active": FIRST})
+        spooler = mesh.Mesh("spooler", "Spooler", "0.48.4")
+        self.addCleanup(spooler.leave)
+        spooler.join(caps={"spool_source": {"v": 1, "source": "spoolman", "origin": "http://box:7912", "gen": 1,
+                                            "ts": __import__("time").time(), "error": "", "rows": [
+                                                {"id": 7, "filament_id": 3, "name": "Red", "material": "PLA",
+                                                 "colour": "F82D29", "remaining": 5.0, "location": "Bench A2"}]}})
+        generation = self.agent._generation
+        self.assertEqual(self.agent._links(device, view, generation), {})   # no bound preset: generic
+        self.agent._preset = ("Flashforge AD5X", "0.4")
+        self.assertEqual(self.agent._links(device, view, generation), {2: "SPLRED"})
+        self.assertEqual(self.agent._links(device, view, generation + 1), {})
+        self.agent._preset = ("Flashforge AD5X", "0.6")
+        self.assertEqual(self.agent._links(device, view, generation), {})
+        self.agent._preset = ("Flashforge AD5X", "0.4")
+        self.agent.on_unload()
+        self.assertEqual(self.agent._links(device, view, self.agent._generation), {})
+        self.assertNotIn("flashforgecontrol", sys.modules[mesh.REGISTRY].entries)
+
     def save_devices(self, credential="private-code"):
         from _flashforgecontrol_isolated import core
 
