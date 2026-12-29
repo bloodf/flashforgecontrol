@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,14 +16,14 @@ jobs:
     env:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check for private details
         run: sh scripts/check-privacy.sh
       # Spooler v0.48.5 for tests/joint_spooler.py: its real producer and plugin mesh beside this plugin.
       # Pinned to the release commit and kept outside src/, so it never enters the build or the wheel.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: bloodf/spooler
@@ -30,12 +31,13 @@ jobs:
           path: .deps/spooler
       - name: Spooler under test
         run: git -C .deps/spooler log -1 --format='Spooler %H %s'
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Build the offline dashboard
         working-directory: ui
         run: |
@@ -50,3 +52,23 @@ jobs:
           test -x "$CHROME_PATH"
           python3 scripts/build.py
           python3 -m unittest discover -s tests -v
+
+      - name: Check release tag, manifests and changelog
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/check_release.py "$TAG" > dist/changelog.md
+          (cd dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'release'
+        with:
+          name: release
+          path: |
+            dist/flashforgecontrol_any.whl
+            dist/SHA256SUMS
+            dist/changelog.md
+          if-no-files-found: error
+          retention-days: 7

@@ -1,6 +1,20 @@
-# Validation and artwork
+# Release, validation and artwork
 
-This repository publishes source and artwork. Its CI verifies the build and runs tests with simulated printers. It does not tag, upload a release or publish to Orca Cloud.
+Version 0.1.0 is an experimental preview. The tests simulate printers and the OrcaSlicer host. They do not establish hardware compatibility.
+
+## First release and registration
+
+1. Review the [build and tests](../README.md#build-and-test) on the intended commit. Run `sh scripts/check-privacy.sh`, `python3 scripts/check_release.py v0.1.0` and `(cd dist && sha256sum -c SHA256SUMS)` after building. Check the [listing draft](orca-cloud-description.md) and [artwork](#artwork).
+2. For a new listing leave the Actions variable `ORCA_CLOUD_PUBLISH_URL` unset. Publish the GitHub release for the reviewed tag `v0.1.0` with the experimental warning and notes from [CHANGELOG.md](../CHANGELOG.md). A tag push or draft alone cannot trigger publication.
+3. Wait for **Publish release**. It runs CI, attests `flashforgecontrol_any.whl` and attaches it and `SHA256SUMS` to GitHub. The first run explicitly skips Orca Cloud without a connected listing. Download both files into one folder and run `sha256sum -c SHA256SUMS` and `gh attestation verify flashforgecontrol_any.whl -R bloodf/flashforgecontrol`.
+4. In the owner's account, open [Plugins > Shared > +](https://cloud.orcaslicer.com/wiki/#plugins-create-a-plugin). Upload the verified `flashforgecontrol_any.whl` and enter `0.1.0`. Use the English listing text, the tile PNG and release notes. Review the minimum OrcaSlicer version and visibility. **Create plugin** publishes immediately. **Public plugin** controls discovery in Plugin Hub.
+5. Open [Edit plugin > GitHub publishing](https://cloud.orcaslicer.com/wiki/#publish-from-github), connect `bloodf/flashforgecontrol` and copy **Release workflow URL for this plugin** into the repository Actions variable `ORCA_CLOUD_PUBLISH_URL`. Use the full plugin-specific URL under `https://api.orcaslicer.com/api/v1/plugin-publish/plugins/`. The old generic endpoint cannot establish a new connection. Do not replay 0.1.0 after registering it.
+
+## Later releases
+
+Use a numeric `vX.Y.Z` tag strictly above the current Cloud version. Match `pyproject.toml`, plugin `VERSION`, UI package and lockfile, and the wheel metadata. Add one `## [X.Y.Z] - YYYY-MM-DD` section with 1–4000 characters of notes. Review the listing separately when the version changes.
+
+Publishing a GitHub release, including a published pre-release, triggers the workflow. The build has read-only repository access. The upload and Cloud jobs run no repository code. They check the transferred wheel against its checksum. The Cloud job sends the same wheel and changelog with a short-lived GitHub OIDC token for `orcacloud`. Only HTTP 201 confirms acceptance. If it fails, check the connection, version and Cloud listing before retrying only the failed job. Existing GitHub assets are never overwritten.
 
 ## Before testing a printer
 

@@ -11,7 +11,7 @@ Acompanhe sua Flashforge pela rede local em uma aba do OrcaSlicer. Confira camad
 
 [Galeria](assets/orca-cloud) · [Cena editável do Blender](assets/source/ad5x.blend)
 
-O projeto está disponível como código-fonte. A imagem é uma ilustração e o painel usa dados simulados. A instalação no OrcaSlicer e o funcionamento em impressora física ainda precisam de validação.
+**Prévia experimental 0.1.0.** Os testes usam impressoras simuladas e as imagens mostram dados de exemplo. A instalação no OrcaSlicer e o uso em equipamento real ainda não foram validados. Mantenha os controles desativados até poder conferir a impressora pessoalmente.
 
 ## Como gerar e testar o plugin
 
@@ -23,8 +23,10 @@ npm ci --ignore-scripts
 npm run build
 cd ..
 python3 scripts/build.py
-python3 -m unittest discover -s tests -v
+SPOOLER_SRC=/caminho/para/spooler-v0.48.5 python3 -m unittest discover -s tests -v
 ```
+
+Para executar o mesmo teste conjunto da CI, aponte `SPOOLER_SRC` para uma cópia do [Spooler v0.48.5](https://github.com/bloodf/spooler/tree/v0.48.5).
 
 No gerenciador de plugins do OrcaSlicer, escolha **Instalar plugin local** e selecione `dist/flashforgecontrol_any.whl`. Ative o plugin e abra **Flashforge Control**. A soma de verificação fica em `dist/SHA256SUMS`. O pacote inclui a interface Vue e as licenças de terceiros. A execução usa a biblioteca padrão do Python e a API do OrcaSlicer.
 
@@ -100,7 +102,7 @@ Use uma rede de confiança. O número de série e o código ficam no armazenamen
 | <img src="assets/orca-cloud/flashforgecontrol-tile.png" alt="Ícone do Flashforge Control" width="40"> | 🟠 **Flashforge Control** · você está aqui | Acompanhe impressões, temperaturas e filamentos de uma Flashforge pela rede local. | |
 | <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Ícone do Creality Control" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Acompanhe impressões na Creality e confira o CFS em firmwares compatíveis. | [Código](https://github.com/bloodf/crealitycontrol/tree/main) |
 
-Cada plugin funciona sozinho. Flashforge Control e Creality Control estão disponíveis como código-fonte.
+Cada plugin funciona sozinho. Flashforge Control e Creality Control são prévias experimentais.
 
 ## Créditos da integração com o Spooler
 

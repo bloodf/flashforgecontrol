@@ -1,0 +1,82 @@
+name: Publish release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: write
+      artifact-metadata: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Verify the transferred wheel
+        run: sha256sum flashforgecontrol_any.whl | cmp - SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: flashforgecontrol_any.whl
+      - name: Attach the wheel and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$TAG" flashforgecontrol_any.whl SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: First registration requires the release wheel
+        if: env.TAG == 'v0.1.0' && vars.ORCA_CLOUD_PUBLISH_URL == ''
+        run: |
+          echo "::notice::GitHub only. Register the 0.1.0 wheel in Orca Cloud before connecting this repository."
+          echo "Orca Cloud skipped. See docs/release.md for first registration." >> "$GITHUB_STEP_SUMMARY"
+
+  cloud:
+    needs: release
+    if: github.event.release.tag_name != 'v0.1.0' || vars.ORCA_CLOUD_PUBLISH_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Publish the same wheel to the connected plugin
+        env:
+          PUBLISH_URL: ${{ vars.ORCA_CLOUD_PUBLISH_URL }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PUBLISH_URL" =~ ^https://api\.orcaslicer\.com/api/v1/plugin-publish/plugins/[A-Za-z0-9_-]+/releases$ ]]; then
+            echo "::error::Set ORCA_CLOUD_PUBLISH_URL from Edit plugin > GitHub publishing."
+            exit 1
+          fi
+          sha256sum flashforgecontrol_any.whl | cmp - SHA256SUMS
+          metadata="$(jq -cn --arg version "${TAG#v}" --rawfile changelog changelog.md \
+            '{version: $version, changelog: $changelog}')"
+          oidc_token="$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -er '.value | strings | select(length > 0)')"
+          echo "::add-mask::$oidc_token"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" --form-string "metadata=$metadata" \
+            -F "files=@flashforgecontrol_any.whl" "$PUBLISH_URL")"
+          if [[ "$status" != 201 ]]; then
+            echo "::error::Orca Cloud returned HTTP $status. Check the repository connection and current plugin version."
+            exit 1
+          fi
+          echo "Orca Cloud accepted $TAG (HTTP 201)." | tee -a "$GITHUB_STEP_SUMMARY"

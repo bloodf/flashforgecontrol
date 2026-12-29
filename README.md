@@ -11,7 +11,7 @@ Monitor a Flashforge print over your local network from a page in OrcaSlicer. Se
 
 [Gallery](assets/orca-cloud) · [Editable Blender scene](assets/source/ad5x.blend)
 
-Source preview. The illustration and simulated dashboard show the intended workflow. Installation in a running OrcaSlicer and operation on a physical printer still need validation.
+**Experimental preview 0.1.0.** The tests use simulated printers and the screenshots show sample data. Installation in OrcaSlicer and operation on real hardware remain unverified. Keep controls disabled until you can check the printer in person.
 
 ## Build and test
 
@@ -23,8 +23,10 @@ npm ci --ignore-scripts
 npm run build
 cd ..
 python3 scripts/build.py
-python3 -m unittest discover -s tests -v
+SPOOLER_SRC=/path/to/spooler-v0.48.5 python3 -m unittest discover -s tests -v
 ```
+
+Set `SPOOLER_SRC` to a checkout or archive of [Spooler v0.48.5](https://github.com/bloodf/spooler/tree/v0.48.5) to run the same joint test as CI.
 
 In the OrcaSlicer plugin manager, choose **Install local plugin** and select `dist/flashforgecontrol_any.whl`. Enable the plugin. Open **Flashforge Control**. The checksum is in `dist/SHA256SUMS`. The wheel includes the offline Vue page and third-party licenses. The plugin uses the Python standard library and the OrcaSlicer API at runtime.
 
@@ -108,7 +110,7 @@ With [Spooler](https://github.com/bloodf/spooler) loaded in the same OrcaSlicer,
 | <img src="assets/orca-cloud/flashforgecontrol-tile.png" alt="Flashforge Control icon" width="40"> | 🟠 **Flashforge Control** · you are here | Monitor Flashforge prints, temperatures and filament slots over LAN. | |
 | <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Creality Control icon" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Follow Creality prints and check CFS slots on supported firmware. | [Source](https://github.com/bloodf/crealitycontrol/tree/main) |
 
-Each plugin works independently. Flashforge Control and Creality Control are available as source code.
+Each plugin works independently. Flashforge Control and Creality Control are experimental previews.
 
 ## License and attribution
 
