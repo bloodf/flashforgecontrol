@@ -683,6 +683,12 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.module._confirmed_ids(device, view, candidates), {})
 
     def test_new_stock_before_the_per_spool_map_keeps_the_slot_generic(self):
+        self.check_stock_before_map(swap_spools=False)
+
+    def test_swapped_spools_of_one_filament_never_borrow_another_nozzles_preset(self):
+        self.check_stock_before_map(swap_spools=True)
+
+    def check_stock_before_map(self, *, swap_spools):
         _, _, reads, view = self.spooler_host()
         scheduled = queue.Queue()
         self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
@@ -691,7 +697,15 @@ class AgentTests(unittest.TestCase):
             lambda dev_id, raw: seen.append(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
         cap = self.spooler.entry("spooler")["caps"]["spool_source"]
         profiles = json.loads(self.profile_path.read_text())
-        profiles["spools"] = {"7": profiles["filaments"]["3"]}
+        first = cap["rows"][0]
+        by_label = profiles["filaments"]["3"]
+        profiles["spools"] = {"7": by_label}
+        if swap_spools:
+            second = dict(first, id=8, location="Shelf")
+            cap["rows"].append(second)
+            self.spooler.update(caps={"spool_source": cap})
+            profiles["spools"] = {"7": {"Flashforge AD5X 0.4": by_label["Flashforge AD5X 0.4"]},
+                                  "8": {"Flashforge AD5X 0.6": by_label["Flashforge AD5X 0.6"]}}
         self.profile_path.write_text(json.dumps(profiles))
 
         def next_status():
@@ -704,7 +718,12 @@ class AgentTests(unittest.TestCase):
             scheduled.get(timeout=2)()
             self.assertEqual(seen, ["SPL0000000004"])
             held = next_status()
-            cap["rows"][0]["filament_id"] = 8  # same spool, slot, material and colour
+            if swap_spools:
+                first["location"], second["location"] = second["location"], first["location"]
+                current = second
+            else:
+                first["filament_id"] = 8  # same spool, slot, material and colour
+                current = first
             self.spooler.update(caps={"spool_source": cap})
             held()
             next_status()()
@@ -712,8 +731,9 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(seen[1:], ["OFDSrzZ8"] * 3)
 
             name = "_local/spooler/Other red"
-            profiles["spools"]["7"] = {"Flashforge AD5X 0.4": name}
-            profiles["filaments"] = {"8": profiles["spools"]["7"]}
+            fresh = {"Flashforge AD5X 0.4": name}
+            profiles["spools"] = {str(current["id"]): fresh}
+            profiles["filaments"] = {str(current["filament_id"]): fresh}
             profiles["ids"] = {name: "SPL0000000008"}
             self.filaments[name] = types.SimpleNamespace(name=name, is_compatible=True, config_value={
                 "compatible_printers": "Flashforge AD5X 0.4 Nozzle"}.get)

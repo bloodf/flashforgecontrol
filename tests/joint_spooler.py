@@ -191,6 +191,14 @@ class JointTests(unittest.TestCase):
         self.assertEqual(generic[1]["tray_info_idx"], "OFDSrzZ8")
         self.assert_read_only()
 
+    def publish_per_spool(self, printers, loaded):
+        fp = sp.filament_profiles
+        names = fp.spool_profile_names(self.spoolman.spools, printers, loaded)
+        files = {name + ".json": fp.flat_preset({"inherits": "Generic PLA"}, {}, key)
+                 for key, name in names.items()}
+        sp.publish_profiles(names, printers, files)
+        return spools.read_profiles(self.storage, self.ours()["started"])
+
     def test_per_spool_ids_follow_the_filament_across_separate_stock_and_map_writes(self):
         root = "Flashforge AD5X 0.4 Nozzle"
         label = "Flashforge AD5X 0.4"
@@ -198,15 +206,8 @@ class JointTests(unittest.TestCase):
         fp = sp.filament_profiles
         self.spoolman.spools.append(spoolman_spool(6, 31, "Matte Red", "PLA", "F82D29", "Shelf 1"))
 
-        def publish():
-            names = fp.spool_profile_names(self.spoolman.spools, printers, {})
-            files = {name + ".json": fp.flat_preset({"inherits": "Generic PLA"}, {}, key)
-                     for key, name in names.items()}
-            sp.publish_profiles(names, printers, files)
-            return spools.read_profiles(self.storage, self.ours()["started"])
-
         self.spooler_reads()
-        profiles = publish()
+        profiles = self.publish_per_spool(printers, {})
         self.assertEqual(profiles["filaments"]["31"][label], profiles["spools"]["6"][label])
         self.assertNotEqual(profiles["spools"]["7"][label], profiles["spools"]["6"][label])
         target = spools.target("Flashforge AD5X", "0.4")
@@ -219,8 +220,31 @@ class JointTests(unittest.TestCase):
         self.spooler_reads()
         self.assertEqual(self.ours()["slots"][2]["spool"]["filament_id"], 35)
         self.assertNotIn(2, spools.tray_ids(self.ours(), profiles, target, root))
-        fresh = publish()
+        fresh = self.publish_per_spool(printers, {})
         self.assertEqual(spools.tray_ids(self.ours(), fresh, target, root)[2], fp.spooler_filament_id((35, root, 7)))
+        self.assert_read_only()
+
+    def test_same_filament_swap_respects_each_spools_nozzle(self):
+        first = self.spoolman.spools[0]
+        second = spoolman_spool(6, 31, "Matte Red", "PLA", "F82D29", "Shelf 1")
+        self.spoolman.spools.append(second)
+        printers = [{"target": f"Flashforge AD5X {n} Nozzle", "label": f"Flashforge AD5X {n}"} for n in ("0.4", "0.6")]
+        small, large = (p["target"] for p in printers)
+        label = spools.target("Flashforge AD5X", "0.4")
+        fid = sp.filament_profiles.spooler_filament_id
+        self.spooler_reads()
+        profiles = self.publish_per_spool(printers, {"7": {small}, "6": {large}})
+        self.assertEqual(spools.tray_ids(self.ours(), profiles, label, small)[2], fid((31, small, 7)))
+
+        first["location"], second["location"] = second["location"], first["location"]
+        self.spooler_reads()
+        stock = self.ours()
+        self.assertEqual(stock["slots"][2]["spool"]["id"], 6)
+        self.assertNotIn(2, spools.tray_ids(stock, profiles, label, small))
+        self.assertEqual(spools.tray_ids(stock, profiles, spools.target("Flashforge AD5X", "0.6"), large)[2],
+                         fid((31, large, 6)))
+        fresh = self.publish_per_spool(printers, {"7": {large}, "6": {small}})
+        self.assertEqual(spools.tray_ids(stock, fresh, label, small)[2], fid((31, small, 6)))
         self.assert_read_only()
 
     def test_profiles_written_before_this_spooler_session_are_not_proof(self):
