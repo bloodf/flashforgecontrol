@@ -1,15 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <title>Flashforge Control</title>
-  <defs>
-    <linearGradient id="forge" x2=".82" y2="1">
-      <stop stop-color="#ef790b"/>
-      <stop offset="1" stop-color="#bf370a"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="82" fill="url(#forge)"/>
-  <g fill="none" stroke="white" stroke-width="25" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M199 125H102v86l72 72M324 125h86v86l-72 72"/>
-    <path d="M270 96l-81 123h67l-22 102 92-139h-69z" fill="white" stroke-width="15"/>
-    <path d="M106 393h300M175 343h-30l-39 50m231-50h30l39 50"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+<title id="title">Flashforge Control</title>
+<defs>
+  <linearGradient id="enamel" x1=".22" x2=".78" y2="1">
+    <stop stop-color="#ffab39"/><stop offset=".5" stop-color="#f26318"/><stop offset="1" stop-color="#bf2a14"/>
+  </linearGradient>
+  <linearGradient id="rim" x2="0" y2="1">
+    <stop stop-color="#fff" stop-opacity=".43"/><stop offset=".4" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#801126" stop-opacity=".36"/>
+  </linearGradient>
+  <linearGradient id="ice" x2=".25" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#ffd4aa"/></linearGradient>
+  <linearGradient id="signal" x2=".2" y2="1"><stop stop-color="#fff995"/><stop offset="1" stop-color="#ffb93a"/></linearGradient>
+  <linearGradient id="well" x2="0" y2="1"><stop stop-color="#801126"/><stop offset="1" stop-color="#bf2a14"/></linearGradient>
+  <filter id="lift" x="-40%" y="-40%" width="180%" height="200%" color-interpolation-filters="sRGB">
+    <feDropShadow dx="0" dy="4" stdDeviation="3.3" flood-color="#801126" flood-opacity=".38"/>
+    <feDropShadow dx="0" dy="1.2" stdDeviation=".35" flood-color="#801126" flood-opacity=".28"/>
+  </filter>
+</defs>
+<rect width="128" height="128" rx="30" fill="url(#enamel)"/>
+<rect x="1" y="1" width="126" height="126" rx="29" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+<g filter="url(#lift)" fill="#fff" stroke-linecap="round" stroke-linejoin="round">
+<path d="M20 54V38Q20 24 34 24H54L46 36H36Q32 36 32 40V54A6 6 0 0 1 20 54M108 54V38Q108 24 94 24H90L82 36H92Q96 36 96 40V54A6 6 0 0 0 108 54" fill="url(#ice)"/>
+<path d="M64 21Q66 18 70 18H83L64 49H87Q92 49 89 54L59 65H41Q36 65 39 60Z"/>
+<path d="M59 64.5L89 53.5 55 89Q51 93 52 87Z" fill="url(#signal)"/>
+<path d="M43 76H34Q30 76 28 80L18 98Q14 106 23 106H105Q114 106 110 98L100 80Q98 76 94 76H82Q80 76 78 78L72 84Q69 87 73 87H90L94 95H34L38 87H41Q43 87 43.5 85L45 79Q46 76 43 76Z" fill="url(#ice)"/>
+</g>
 </svg>

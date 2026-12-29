@@ -4,6 +4,7 @@
 
 **First experimental preview.** Tests use simulated printers and a simulated OrcaSlicer host. Installation in OrcaSlicer and operation on real printers remain unverified. Use a trusted LAN and keep print controls disabled until you can check the printer in person.
 
+- Use the same new icon in the OrcaSlicer tab, the dashboard and the plugin gallery.
 - Monitor jobs, temperatures and filament slots over Flashforge LAN. Compare materials with the project and read Spooler stock.
 - Check camera frames and confirm individual commands on supported stock firmware. Moonraker / Z-Mod is read-only.
 
