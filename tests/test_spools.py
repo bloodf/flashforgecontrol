@@ -210,10 +210,23 @@ class ProfilesTests(unittest.TestCase):
     def test_spool_preset_then_filament_preset_for_the_exact_label(self):
         self.assertEqual(self.label, "flashforge ad5x 0.4")
         self.assertEqual(spools.tray_ids(self.result, self.write(self.doc()), self.label), {2: "SPLRED"})
-        spooled = self.doc(spools={"7": {"flashforge  AD5X 0.4": "_local/spooler/Red PLA #7"}})
+        entry = {"flashforge  AD5X 0.4": "_local/spooler/Red PLA #7"}
+        spooled = self.doc(spools={"7": entry}, filaments={"37": entry})
         self.assertEqual(spools.tray_ids(self.result, self.write(spooled), self.label), {2: "SPLRED7"})
         other_printer = self.doc(spools={"7": {"Snapmaker U1": "_local/spooler/Red PLA #7"}})
         self.assertEqual(spools.tray_ids(self.result, self.write(other_printer), self.label), {2: "SPLRED"})
+
+    def test_legacy_spool_map_must_link_the_current_filament(self):
+        entry = {"Flashforge AD5X 0.4": "_local/spooler/Red PLA #7"}
+        for doc in (self.doc(spools={"7": entry}, filaments={}),
+                    self.doc(spools={"7": entry}, filaments={"38": entry}),
+                    self.doc(spools={"7": entry}, filaments={"37": entry, "38": entry}),
+                    self.doc(spools={"7": entry}),  # the current filament names a different spool
+                    self.doc(spools={"9": entry}, filaments={"37": entry})):  # only another spool has a preset
+            with self.subTest(doc=doc):
+                self.assertEqual(spools.tray_ids(self.result, self.write(doc), self.label), {})
+        no_filament = spools.associate("Bench", [], station(), snap(rows=[row(filament_id=None)]), NOW)
+        self.assertEqual(spools.tray_ids(no_filament, self.doc(spools={"7": entry}), self.label), {})
 
     def test_without_proof_the_generic_profile_stays(self):
         for doc in (

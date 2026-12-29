@@ -389,16 +389,16 @@ class AgentTests(unittest.TestCase):
         pushall = '{"pushing":{"command":"pushall"}}'
         with patch.object(self.module, "_probe", return_value=self.view):
             self.assertEqual(self.connect(), 0)
-            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4", None))
             fields["nozzle_diameter"] = "0.6"
             self.assertEqual(self.agent.send_message_to_printer(FIRST, pushall, 0, 0), 0)
-            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.6"))
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.6", None))
             self.assertEqual(self.module._spooler_label(self.agent._preset, {"model": "Flashforge-AD5X"}),
                              "flashforge ad5x 0.6")
             # A pushall for another device changes nothing; a preset no longer bound here gives the generic profile.
             fields["nozzle_diameter"] = "0.4"
             self.assertEqual(self.agent.send_message_to_printer(SECOND, pushall, 0, 0), -1)
-            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.6"))
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.6", None))
             for key, value in (("print_host", "http://10.8.0.2:8898"), ("printer_agent", "other")):
                 with self.subTest(key=key):
                     bound = dict(fields)
@@ -407,7 +407,7 @@ class AgentTests(unittest.TestCase):
                     self.assertIsNone(self.agent._preset)
                     fields.update(bound)
             self.agent.send_message_to_printer(FIRST, pushall, 0, 0)
-            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4", None))
             self.assertEqual(self.agent.disconnect_printer(), 0)
             self.assertEqual(self.agent.send_message_to_printer(FIRST, pushall, 0, 0), -1)
             self.assertIsNone(self.agent._preset)
@@ -521,13 +521,13 @@ class AgentTests(unittest.TestCase):
                                                  "colour": "F82D29", "remaining": 5.0, "location": "Bench A2"}]}})
         generation = self.agent._generation
         self.assertIsNone(self.agent._links(device, view, generation))   # no bound preset: generic
-        self.agent._preset = ("Flashforge AD5X", "0.4")
+        self.agent._preset = ("Flashforge AD5X", "0.4", None)
         self.assertEqual(self.agent._links(device, view, generation)[0],
                          {2: ("flashforge ad5x 0.4", "_local/spooler/Red", "SPLRED")})
         self.assertIsNone(self.agent._links(device, view, generation + 1))
-        self.agent._preset = ("Flashforge AD5X", "0.6")
+        self.agent._preset = ("Flashforge AD5X", "0.6", None)
         self.assertIsNone(self.agent._links(device, view, generation))
-        self.agent._preset = ("Flashforge AD5X", "0.4")
+        self.agent._preset = ("Flashforge AD5X", "0.4", None)
         # Integration finding c5-previous-session: a profiles.json from before this Spooler session is not proof.
         (data / "spooler" / "profiles.json").write_text(
             json.dumps({**profiles, "updated": int(spooler.started) - 3600}), encoding="utf-8")
@@ -682,6 +682,46 @@ class AgentTests(unittest.TestCase):
         del self.orca.host.preset_bundle().filaments
         self.assertEqual(self.module._confirmed_ids(device, view, candidates), {})
 
+    def test_new_stock_before_the_per_spool_map_keeps_the_slot_generic(self):
+        _, _, reads, view = self.spooler_host()
+        scheduled = queue.Queue()
+        self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
+        seen = []
+        self.agent.set_on_local_message_fn(
+            lambda dev_id, raw: seen.append(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
+        cap = self.spooler.entry("spooler")["caps"]["spool_source"]
+        profiles = json.loads(self.profile_path.read_text())
+        profiles["spools"] = {"7": profiles["filaments"]["3"]}
+        self.profile_path.write_text(json.dumps(profiles))
+
+        def next_status():
+            self.agent._wake.set()
+            return scheduled.get(timeout=2)
+
+        with patch.object(self.module, "_probe", return_value=view):
+            self.assertEqual(self.connect(), 0)
+            scheduled.get(timeout=2)()  # connection
+            scheduled.get(timeout=2)()
+            self.assertEqual(seen, ["SPL0000000004"])
+            held = next_status()
+            cap["rows"][0]["filament_id"] = 8  # same spool, slot, material and colour
+            self.spooler.update(caps={"spool_source": cap})
+            held()
+            next_status()()
+            next_status()()
+            self.assertEqual(seen[1:], ["OFDSrzZ8"] * 3)
+
+            name = "_local/spooler/Other red"
+            profiles["spools"]["7"] = {"Flashforge AD5X 0.4": name}
+            profiles["filaments"] = {"8": profiles["spools"]["7"]}
+            profiles["ids"] = {name: "SPL0000000008"}
+            self.filaments[name] = types.SimpleNamespace(name=name, is_compatible=True, config_value={
+                "compatible_printers": "Flashforge AD5X 0.4 Nozzle"}.get)
+            self.profile_path.write_text(json.dumps(profiles))
+            next_status()()
+            self.assertEqual(seen[-1], "SPL0000000008")
+        self.assertEqual(set(reads), {threading.main_thread()})
+
     def test_held_status_rechecks_spool_and_map_on_the_same_root(self):
         _, _, _, view = self.spooler_host()
         scheduled = queue.Queue()
@@ -694,11 +734,12 @@ class AgentTests(unittest.TestCase):
 
         self.agent.set_on_local_message_fn(status)
         cap = self.spooler.entry("spooler")["caps"]["spool_source"]
-        cap["rows"].append(dict(cap["rows"][0], id=9, location="Bench A1"))
+        cap["rows"].append(dict(cap["rows"][0], id=9, filament_id=5, location="Bench A1"))
         self.spooler.update(caps={"spool_source": cap})
         profiles = json.loads(self.profile_path.read_text())
         name = "_local/spooler/Other red"
-        profiles["spools"] = {"8": {"Flashforge AD5X 0.4": name}}
+        profiles["filaments"]["5"] = profiles["filaments"]["3"]
+        profiles["filaments"]["3"] = {"Flashforge AD5X 0.4": name}
         profiles["ids"][name] = "SPL0000000008"
         self.profile_path.write_text(json.dumps(profiles))
         self.filaments[name] = types.SimpleNamespace(name=name, is_compatible=True, config_value={
@@ -792,12 +833,12 @@ class AgentTests(unittest.TestCase):
             # A read queued for the previous connection never changes the new one's preset.
             self.assertEqual(self.agent.disconnect_printer(), 0)
             self.assertEqual(self.connect(), 0)
-            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4", "Flashforge AD5X 0.4 Nozzle"))
             active[0] = presets["Flashforge AD5X 0.6 Nozzle"]
             before = len(reads)
             late()
             self.assertEqual(len(reads), before)
-            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4"))
+            self.assertEqual(self.agent._preset, ("Flashforge AD5X", "0.4", "Flashforge AD5X 0.4 Nozzle"))
             # The new connection asks again; after unload a read does nothing.
             fresh = scheduled.get(timeout=5)
             while fresh.__name__ != "read":

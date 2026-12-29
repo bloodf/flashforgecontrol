@@ -187,7 +187,8 @@ def _bound_preset(bundle, device):
 
 def _preset_model(device):
     try:
-        return _bound_preset(orca.host.preset_bundle(), device)[0]
+        preset, root = _bound_preset(orca.host.preset_bundle(), device)
+        return (*preset, root.name if root else None) if preset else None
     except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
 
@@ -628,7 +629,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                 names = [spools.name_key(d["name"]) for d in self._devices().values() if d["id"] != device["id"]]
                 result = spools.read(reader, device["name"], names, view)
                 profiles, revision = spools.profile_snapshot(self._folder, result.get("started"))
-                candidates = spools.tray_presets(result, profiles, label)
+                candidates = spools.tray_presets(result, profiles, label, preset[2])
                 return (candidates, result, revision) if candidates else None
             except Exception:  # noqa: BLE001 - optional profiles must never stop status updates
                 return None

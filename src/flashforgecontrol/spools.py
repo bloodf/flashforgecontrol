@@ -19,6 +19,9 @@ Modified 2026-12-28 by bloodf for Flashforge Control. Adapted from:
 - Spooler, plugin/spooler/peers.py at v0.48.4 (https://github.com/bloodf/spooler), GPL-3.0-only, Copyright (C) 2026
   Dan J Moore, Copyright (C) 2026 Heitor Ramon Ribeiro and Spooler contributors: the capability and profiles.json
   formats, read here unchanged.
+- Spooler, plugin/spooler/filament_profiles.py at v0.48.5 (https://github.com/bloodf/spooler), GPL-3.0-only,
+  Copyright (C) 2026 Dan J Moore, Copyright (C) 2026 Heitor Ramon Ribeiro and Spooler contributors:
+  spooler_filament_id, adapted to verify a spool's filament when several spools share it.
 - Creality Control, crealitycontrol/spools.py at commit 5204c00 (https://github.com/bloodf/crealitycontrol),
   GPL-3.0-only, Heitor Ramon Ribeiro (bloodf): read_profiles accepting profiles.json only when written during the
   running Spooler session (its "updated" against the "started" of Spooler's mesh entry), added 2026-12-28.
@@ -28,6 +31,7 @@ Changes: a stricter, read-only association (exact "<name> A<n>" location, one sp
 checks against the printer's report, stale and changed stock refused), and only unambiguous printer labels.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -35,6 +39,7 @@ import re
 import stat
 import time
 import urllib.parse
+from collections import Counter
 
 from . import mesh as _mesh
 
@@ -433,29 +438,50 @@ def _preset(entry, label):
     return found.pop() if len(found) == 1 else ("" if found else None)
 
 
-def tray_presets(result, profiles, label):
-    """{slot id: (label, preset name, filament_id)} for associated spools matching exactly this printer label
-    ("<model> <nozzle>"): the spool's own preset first, then its filament's. A label of the model alone
-    does not name the nozzle, so it never counts. {} without proof; the caller keeps its generic profile."""
+def _spool_id_matches(fid, spool, root):
+    """Spooler v0.48.5 derives a standalone preset ID from the exact filament, system printer and spool."""
+    if not root:
+        return False
+    key = f"{spool['filament_id']}|{root}|{spool['id']}"
+    return fid == "SPL" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:10].upper()
+
+
+def tray_presets(result, profiles, label, root=None):
+    """{slot id: (label, preset name, filament_id)} for the current stock and exact model/nozzle label."""
     if result.get("state") != "ok" or not profiles or not label:
         return {}
-    spools = profiles.get("spools") if isinstance(profiles.get("spools"), dict) else {}
+    spools = profiles.get("spools", {})
+    if not isinstance(spools, dict):
+        return {}
+    by_spool = {key: _preset(entry, label) for key, entry in spools.items()}
+    by_filament = {key: _preset(entry, label) for key, entry in profiles["filaments"].items()}
+    spool_names = Counter(by_spool.values())
+    filament_names = Counter(by_filament.values())
     out = {}
     for sid, item in result["slots"].items():
         spool = item.get("spool")
-        if not spool:
+        if not spool or spool["filament_id"] is None:
             continue
-        preset = None
-        for table, key in ((spools, spool["id"]), (profiles["filaments"], spool["filament_id"])):
-            preset = _preset(table.get(str(key)), label) if key is not None else None
-            if preset is not None:   # "" (several presets for this label) stops here: ambiguous
-                break
-        fid = profiles["ids"].get(preset) if preset else None
-        if isinstance(fid, str) and _FILAMENT_ID.fullmatch(fid):
-            out[sid] = (label, preset, fid)
+        filament = by_filament.get(str(spool["filament_id"]))
+        if not filament or filament_names[filament] != 1:
+            continue
+        preset = by_spool.get(str(spool["id"]))
+        if preset is None:
+            if spool_names[filament]:  # a different spool's preset is not a shared filament preset
+                continue
+            preset = filament
+        elif not preset or spool_names[preset] != 1:
+            continue
+        fid = profiles["ids"].get(preset)
+        if not isinstance(fid, str) or not _FILAMENT_ID.fullmatch(fid):
+            continue
+        # Stock can arrive before profiles.json. Only the lowest spool appears in both tables.
+        if preset != filament and (filament_names[preset] or not _spool_id_matches(fid, spool, root)):
+            continue
+        out[sid] = (label, preset, fid)
     return out
 
 
-def tray_ids(result, profiles, label):
+def tray_ids(result, profiles, label, root=None):
     """Profile IDs from Spooler's map alone, without a host collection."""
-    return {sid: fid for sid, (_, _, fid) in tray_presets(result, profiles, label).items()}
+    return {sid: fid for sid, (_, _, fid) in tray_presets(result, profiles, label, root).items()}
