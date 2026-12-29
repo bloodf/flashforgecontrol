@@ -1,11 +1,11 @@
 # Release, validation and artwork
 
-For 0.1.1, run the [build and tests](../README.md#build-and-test), `sh scripts/check-privacy.sh`, `python3 scripts/check_release.py v0.1.1` and `(cd dist && sha256sum -c SHA256SUMS)`. Record operator checks separately for each firmware and OrcaSlicer build. Follow [Later releases](#later-releases) for an existing listing.
+For 0.1.1, run the [build and tests](../README.md#build-and-test), `sh scripts/check-privacy.sh`, `python3 scripts/check_release.py v0.1.1` and `(cd dist && sha256sum -c SHA256SUMS)`. Automated tests cover simulated printer and host responses. Record hardware results separately by model and firmware. Follow [Later releases](#later-releases) for an existing listing.
 
 ## First release and registration (0.1.0)
 
 1. Review the [build and tests](../README.md#build-and-test) on the intended commit. Check the [listing draft](orca-cloud-description.md) and [artwork](#artwork).
-2. For a new listing leave the Actions variable `ORCA_CLOUD_PUBLISH_URL` unset. Publish the GitHub release for the reviewed tag `v0.1.0` with notes from [CHANGELOG.md](../CHANGELOG.md). A tag push or draft alone cannot trigger publication.
+2. For a new listing leave the Actions variable `ORCA_CLOUD_PUBLISH_URL` unset. Publish the GitHub release for the reviewed tag `v0.1.0` with the release notes from [CHANGELOG.md](../CHANGELOG.md). A tag push or draft alone cannot trigger publication.
 3. Wait for **Publish release**. It runs CI, attests `flashforgecontrol_any.whl` and attaches it and `SHA256SUMS` to GitHub. The first run explicitly skips Orca Cloud without a connected listing. Download both files into one folder and run `sha256sum -c SHA256SUMS` and `gh attestation verify flashforgecontrol_any.whl -R bloodf/flashforgecontrol`.
 4. In the owner's account, open [Plugins > Shared > +](https://cloud.orcaslicer.com/wiki/#plugins-create-a-plugin). Upload the verified `flashforgecontrol_any.whl` and enter `0.1.0`. Use the English listing text, the tile PNG and release notes. Review the minimum OrcaSlicer version and visibility. **Create plugin** publishes immediately. **Public plugin** controls discovery in Plugin Hub.
 5. Open [Edit plugin > GitHub publishing](https://cloud.orcaslicer.com/wiki/#publish-from-github), connect `bloodf/flashforgecontrol` and copy **Release workflow URL for this plugin** into the repository Actions variable `ORCA_CLOUD_PUBLISH_URL`. Use the full plugin-specific URL under `https://api.orcaslicer.com/api/v1/plugin-publish/plugins/`. The old generic endpoint cannot establish a new connection. Do not replay 0.1.0 after registering it.
@@ -23,7 +23,7 @@ Publishing a GitHub release, including a published pre-release, triggers the wor
 3. With permission from the operator, connect a test printer on a trusted local network. Decline the first permission prompt and verify recovery. Check that a different saved printer cannot inherit controls or stale data.
 4. Confirm LAN-only mode and compare the layer, temperatures, remaining time and slot colors to the printer. Check the manual camera image only if MJPEG is supported. Test missing counters and a same-name restart before using controls.
 5. Use an operator-approved, disposable print. Keep controls off until ready. Dismiss a confirmation and let another expire after 30 seconds. Neither should send a command. Verify pause and resume on the intended print. Only test cancellation when explicitly permitted. Check the printer after a lost response before doing anything else.
-6. Record model, firmware, OS, OrcaSlicer version, plugin commit and results. Remove addresses, credentials, identifiers, personal filenames and camera images from public reports. A simulated test run cannot confirm hardware behavior.
+6. Record model, firmware, OS, OrcaSlicer version, plugin commit and results. Remove addresses, credentials, identifiers, personal filenames and camera images from public reports. Label each result as simulated or observed on hardware.
 
 ## Integration checks
 
@@ -38,7 +38,7 @@ Publishing a GitHub release, including a published pre-release, triggers the wor
 
 ## Artwork
 
-The Flashforge AD5X is an original Blender illustration based on the printer's appearance. It does not demonstrate hardware compatibility. Product and company names identify the depicted equipment. No endorsement is implied.
+The Flashforge AD5X is an original Blender illustration based on the printer's appearance. The illustration identifies the model shown. Product and company names identify the depicted equipment. No endorsement is implied.
 
 | File relative to `assets/` | Use | Size |
 |---|---|---|

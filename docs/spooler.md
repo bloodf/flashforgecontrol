@@ -2,7 +2,7 @@
 
 Flashforge Control can show which Spoolman spool sits in each station slot when [Spooler](https://github.com/bloodf/spooler) runs in the same OrcaSlicer. The dashboard shows the spool number, name and grams left beside the physical slot. The Device tab can also report the Spooler preset of that spool to OrcaSlicer's filament sync. Everything here is read only.
 
-This was tested with simulated printers and a fake Spoolman against Spooler v0.48.4 and v0.48.5. It has not been tested on a physical Flashforge printer.
+Automated tests cover Spooler v0.48.4 and v0.48.5 with simulated printers and a Spoolman test server.
 
 ## Without Spooler
 

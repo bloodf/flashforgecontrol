@@ -3,13 +3,13 @@
 Draft for the Flashforge Control listing. The pictures are hosted on the repository's default branch. See [the asset list](release.md) before publishing.
 
 ```markdown
-**Flashforge Control 0.1.1** provides tested LAN monitoring and controls inside OrcaSlicer. [Share feedback](https://github.com/bloodf/flashforgecontrol/issues) with your model and firmware version. Omit private details.
-
 Monitor a Flashforge print over your local network from a page in OrcaSlicer. See the current layer, time left, temperatures and loaded materials without leaving the slicer.
+
+Automated tests cover monitoring, command confirmations and Spooler integration. [Share your experience](https://github.com/bloodf/flashforgecontrol/issues) with your printer model and firmware version. Omit addresses, credentials and personal files. Check the printer in person before enabling controls.
 
 [Source and setup guide](https://github.com/bloodf/flashforgecontrol)
 
-The images show simulated data and an illustration of the Flashforge AD5X. Use a trusted local network because the connections are unencrypted.
+The images show sample data and an illustration of the Flashforge AD5X. Use a trusted local network because the connections are unencrypted.
 
 ## Connect a printer
 
@@ -43,5 +43,5 @@ Controls start disabled. On supported stock printers, confirm a light change and
 
 [Organizer](https://cloud.orcaslicer.com/p/5bf381fd42d4) · [Embedder](https://cloud.orcaslicer.com/p/58222d4f9e52) · [Print Calculator](https://cloud.orcaslicer.com/p/521c07cf6de2) · [Spooler](https://cloud.orcaslicer.com/p/50c35dcbd6f3) · [Kobra Control](https://cloud.orcaslicer.com/p/59c786285255) · [U1 Control](https://cloud.orcaslicer.com/p/55b8c347d443)
 
-Source · [Creality Control](https://github.com/bloodf/crealitycontrol)
+[Creality Control](https://cloud.orcaslicer.com/p/5074c5e93708)
 ```

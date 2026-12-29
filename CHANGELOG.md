@@ -2,6 +2,8 @@
 
 ## [0.1.1] - 2026-12-28
 
+**Flashforge Control** monitors Flashforge printers over LAN. Moonraker and Z-Mod connections are read-only. Automated tests cover monitoring and command confirmations. Use a trusted LAN and keep controls disabled until you can check the printer in person. [Send feedback](https://github.com/bloodf/flashforgecontrol/issues).
+
 - Concurrent windows now compare saved revisions under a file lock. A conflicting edit reloads current settings and asks you to try again. Commands recheck the saved printer and authorization before preparation and dispatch.
 - Confirmations check the execution ID when available. Without one, a possible restart of the same file requires a new preparation, including short or paused jobs.
 - Network deadlines cover slow responses and both Moonraker reads. Uncertain commands are never retried automatically.

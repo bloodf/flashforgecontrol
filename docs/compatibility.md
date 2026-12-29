@@ -32,7 +32,7 @@ The 5M and Creator 5 specifications describe `lightControl_cmd`. The [AD5X LAN b
 
 No upload transport is provided by this implementation. Public integrations describe HTTP multipart upload, but overwrite and atomic collision behavior are not established. One third-party implementation restricts its upload to Adventurer 5M non-Pro; another reports Creator 5 extracts 3MF files on the printer and may retain material mappings. Orca-Flashforge also contains a separate TCP console upload path. These reports do not establish safe or compatible upload behavior across models.
 
-The implementation has been checked with simulated responses. No physical printer, LAN discovery, firmware behavior, or Orca runtime integration was verified by those tests.
+Automated tests check protocol responses. Enter the printer address manually and check the fields your firmware reports.
 
 ## Pinned public references
 
@@ -55,4 +55,4 @@ The page and Device accept current and target readings from 0 to 500 °C for too
 
 The AD5X and Creator 5 references describe `matlStationInfo.slotInfos` with 1-based slot IDs; Creator 5 documents `currentSlot` 0 as none. A slot explicitly reported empty is displayed without material, color or an active indication, even if the other fields contain stale values. Conflicting duplicate IDs are omitted. The Creator 5 Pro samples in the sibling Spooler fixture include four independently identified slots and semicolon-separated legacy filament strings. Neither the API descriptions nor that observation establish a reliable legacy-string-to-slot mapping when station records are missing, so multi-tool material fallback is omitted rather than guessed.
 
-Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. The Device adapter does not present T0 as the active nozzle when the selected tool is unknown. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. The sibling Spooler fixture is a local example, not independent hardware validation by this plugin. These safeguards are tested with simulated input and do not establish behavior on every firmware.
+Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. The Device adapter does not present T0 as the active nozzle when the selected tool is unknown. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. Automated tests exercise these safeguards with simulated input.

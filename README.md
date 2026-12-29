@@ -6,12 +6,14 @@ Monitor a Flashforge print over your local network from a page in OrcaSlicer. Se
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flashforgecontrol-hero-dark-en.png">
-  <img src="assets/readme/flashforgecontrol-hero-light-en.png" alt="Flashforge AD5X and the Flashforge Control dashboard with simulated data" width="100%">
+  <img src="assets/readme/flashforgecontrol-hero-light-en.png" alt="Flashforge AD5X and the Flashforge Control dashboard with sample data" width="100%">
 </picture>
 
 [Gallery](assets/orca-cloud) · [Editable Blender scene](assets/source/ad5x.blend)
 
-**Flashforge Control 0.1.1** brings tested LAN monitoring and per-printer controls to OrcaSlicer. [Share feedback](https://github.com/bloodf/flashforgecontrol/issues) with your printer model and firmware version. Leave out addresses, credentials and personal files.
+Automated tests cover monitoring, command confirmations and Spooler integration. [Share your experience](https://github.com/bloodf/flashforgecontrol/issues) with your printer model and firmware version. Omit addresses, credentials and personal files. Check the printer in person before enabling controls.
+
+[Install Flashforge Control on Orca Cloud](https://cloud.orcaslicer.com/p/56f58e9e5a45). In OrcaSlicer 2.5.4 or later, open **Plugins**, refresh the list and enable **Flashforge Control**.
 
 ## Build and test
 
@@ -30,7 +32,7 @@ Set `SPOOLER_SRC` to a checkout or archive of [Spooler v0.48.5](https://github.c
 
 In the OrcaSlicer plugin manager, choose **Install local plugin** and select `dist/flashforgecontrol_any.whl`. Enable the plugin. Open **Flashforge Control**. The checksum is in `dist/SHA256SUMS`. The wheel includes the offline Vue page and third-party licenses. The plugin uses the Python standard library and the OrcaSlicer API at runtime.
 
-See the [validation checklist](docs/release.md) for automated tests and checks on your printer.
+Automated tests exercise the printer protocols and OrcaSlicer bridge with simulated responses. See the [setup checklist](docs/release.md).
 
 ## Setup
 
@@ -75,7 +77,7 @@ The plugin page works independently in English and Brazilian Portuguese, with li
 For the optional [**Device** tab](docs/device.md#connect-a-saved-printer) in OrcaSlicer 2.5.4, use a copy of your printer preset.
 
 1. Before enabling agents, open **Connection** on the copy. In **Physical Printer**, set **Hostname, IP or URL** to the saved printer’s private IPv4 address and port (`IP:port`). Use `8898` for stock firmware or the saved Moonraker port (usually `7125`). Save the copy. Skip this step if the printer is already bound to this agent.
-2. In **Preferences**, open **Developer**. Enable **Use printer agents instead of print hosts** only if you want to change how all non-Bambu printers receive jobs.
+2. In **Preferences**, open **Developer** and find **Experimental Features**. Enable **Use printer agents instead of print hosts** only if you want to change how all non-Bambu printers receive jobs.
 3. Edit the copy in Advanced mode. In **Basic information**, find the **Advanced** section and set **Printer Agent** to **Flashforge Control LAN**. Save the copy.
 4. Select your printer in **Device**. OrcaSlicer may show the address as the name. Check the IP and port against the plugin page. To undo the test, restore the original preset and global preference.
 
@@ -108,7 +110,7 @@ With [Spooler](https://github.com/bloodf/spooler) loaded in the same OrcaSlicer,
 | <img src="https://raw.githubusercontent.com/bloodf/kobracontrol/main/assets/orca-cloud/kobracontrol-tile.png" alt="Kobra Control icon" width="40"> | 🟣 [Kobra Control](https://github.com/bloodf/kobracontrol) | Run your Anycubic printer from OrcaSlicer, over your LAN or Anycubic Cloud. | [Install](https://cloud.orcaslicer.com/p/59c786285255) |
 | <img src="https://raw.githubusercontent.com/bloodf/u1control/main/assets/orca-cloud/u1control-tile.png" alt="U1 Control icon" width="40"> | 🔵 [U1 Control](https://github.com/bloodf/u1control) | Run the Snapmaker U1 from OrcaSlicer: toolheads, camera, files. | [Install](https://cloud.orcaslicer.com/p/55b8c347d443) |
 | <img src="assets/orca-cloud/flashforgecontrol-tile.png" alt="Flashforge Control icon" width="40"> | 🟠 **Flashforge Control** · you are here | Monitor Flashforge prints, temperatures and filament slots over LAN. | |
-| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Creality Control icon" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Follow Creality prints and check CFS slots on supported firmware. | [Source](https://github.com/bloodf/crealitycontrol/tree/main) |
+| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Creality Control icon" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Follow Creality prints and check CFS slots on supported firmware. | [Install](https://cloud.orcaslicer.com/p/5074c5e93708) |
 
 Each plugin works independently.
 
