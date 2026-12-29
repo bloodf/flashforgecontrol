@@ -8,7 +8,7 @@ import types
 import unittest
 import urllib.error
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "flashforgecontrol"
 pkg = types.ModuleType("_moon_tests")
@@ -44,6 +44,18 @@ class Fake:
 
 
 class MoonrakerTests(unittest.TestCase):
+    def test_queries_share_one_absolute_deadline(self):
+        fake = Fake(["print_stats"], {"print_stats": {}})
+        clock, timeouts = [0], []
+        def slow(request, timeout):
+            timeouts.append(timeout)
+            clock[0] += 4
+            return fake.open(request, timeout)
+
+        with patch.object(moon.time, "monotonic", lambda: clock[0]), self.assertRaises(TimeoutError):
+            moon.read({"host": "10.0.0.1", "port": 7125}, Mock(open=slow), deadline=6)
+        self.assertEqual(timeouts, [5, 2])
+
     def test_read_only_queries_and_positions(self):
         status = {
             "print_stats": {

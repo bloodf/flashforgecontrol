@@ -17,7 +17,7 @@ Set the spool's **Location** in Spoolman to exactly `<printer name> A<n>`:
 
 Example: a printer named `Bench` with spool 7 at `Bench A2` shows `Spool #7`, `Matte Red` and `640 g` beside slot 2. The Materials card labels AD5X IFS and Z-Mod slots with the same letter (`A1`, `A2`…), so `A2` is the position and `#7` is the Spoolman spool ID. The Creator 5 material station keeps its slot numbers (`#1`–`#4`).
 
-**The printer name must be unique in Spoolman.** Spooler uses the same `<name> A<n>` form for Bambu trays. If a Bambu printer, another plugin's printer or another Flashforge printer uses the same name, a spool could appear on the wrong machine. Flashforge Control refuses names it can see are shared: its own saved printers and the printers that U1 Control, Kobra Control or other companions publish. It cannot see the printers saved only in Spooler, so you have to keep those names different.
+**Use a unique name for each physical printer across all windows, plugins and Spoolman.** The mesh only sees the current process. Spooler uses the same `<name> A<n>` form for Bambu trays. If a Bambu printer, another plugin's printer or another Flashforge printer uses the same name, a spool could appear on the wrong machine. Flashforge Control refuses names it can see are shared: its own saved printers and the printers that U1 Control, Kobra Control or other companions publish. It cannot see the printers saved only in Spooler, so you have to keep those names different.
 
 Flashforge Control never writes a location, never links a spool and never books filament use. Change locations in Spoolman or in Spooler.
 
@@ -87,7 +87,7 @@ Before delivering a queued status, the agent checks the slot against Spooler's c
 
 Spooler v0.48.5 replaces `profiles.json` when its map changes. The worker reads the contents. The UI checks only the file metadata, including file identity, size and timestamps. A missing or changed file invalidates the entire queued map, even if the preset names stayed the same. The next refresh reads the new map without a reconnect or `pushall`. This check cannot detect a rewrite that preserves all observed metadata or a change made after the final check.
 
-The agent also queues one printer preset read at a time to detect changes at the same address without a new connection or `pushall`. A delayed status can show generic profiles while the next refresh picks up the new nozzle. Reconnecting or unloading discards pending callbacks. On older hosts without a UI queue, the agent can only refresh the printer preset on connection or `pushall`. It uses Spooler's map without checking the live filament collection. Reconnect after changing presets on these hosts.
+The agent also queues one printer preset read at a time to detect changes at the same address without a new connection or `pushall`. A delayed status can show generic profiles while the next refresh picks up the new nozzle. Reconnecting or unloading discards pending callbacks. On hosts without a UI queue the agent keeps generic filament profiles, including after a nozzle change or preset removal. It never queries the host collection from the network worker.
 
 Spooler names a printer by its model alone when it knows only one preset of that model. That label does not identify the nozzle, so it is not accepted. In that case, and in every other case without this proof, the tray keeps the generic Orca filament profile it had before. Always review the proposed presets before slicing.
 
@@ -97,7 +97,7 @@ No other Spooler file is read. In particular, `spooler_settings.json`, `keep_slo
 
 ## What Flashforge Control does not do
 
-- It does not join the plugin mesh, publish printers, send mailbox requests or write presence files. Spooler does not see Flashforge Control.
+- The page and agent share one local mesh entry. It publishes saved printer names only, updates on changes and leaves when the last user unloads. It sends no mailbox requests and writes no presence files.
 - It does not write to Spoolman, Spooler's files, the project, presets, G-code or the printer.
 - It does not link spools automatically, book usage or change **Keep Slots Synced**.
 - It opens no extra network connection and asks for no extra permission. The stock comes from memory, and `profiles.json` comes from OrcaSlicer's data folder.

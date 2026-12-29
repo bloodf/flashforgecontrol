@@ -1,5 +1,6 @@
 import importlib
 import json
+import socket
 import sys
 import tempfile
 import threading
@@ -7,7 +8,7 @@ import time
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -39,6 +40,7 @@ class HostTests(unittest.TestCase):
         self.page = plugin.FlashforgePage()
         self.page.messages = []
         self.page.on_load()
+        self.addCleanup(self.page.on_unload)
         self.access = patch.object(plugin, "ask_access")
         self.ask = self.access.start()
         self.addCleanup(self.access.stop)
@@ -59,15 +61,108 @@ class HostTests(unittest.TestCase):
             "printProgress": 0.1,
         }
 
-    def send(self, **msg):
-        self.page.on_message(msg)
+    def send(self, page=None, **msg):
+        page = page or self.page
+        page.on_message(msg)
         deadline = time.monotonic() + 2
         while (
-            not any(m["id"] == msg["id"] for m in self.page.messages)
+            not any(m["id"] == msg["id"] for m in page.messages)
             and time.monotonic() < deadline
         ):
             time.sleep(0.001)
-        return next((m for m in self.page.messages if m["id"] == msg["id"]), None)
+        return next((m for m in page.messages if m["id"] == msg["id"]), None)
+
+    def second_page(self):
+        page = plugin.FlashforgePage()
+        page.messages = []
+        page.on_load()
+        self.addCleanup(page.on_unload)
+        return page
+
+    def test_stale_windows_reconcile_removal_and_publish_names_only(self):
+        from flashforgecontrol import mesh
+
+        registry = sys.modules[mesh.REGISTRY]
+        other = self.second_page()
+        revision = other.config["revision"]
+        self.send(id=2, type="save", printer=self.pid, name="Lab", host="", serial="", code="")
+        self.assertEqual(registry.entries["flashforgecontrol"]["printers"], [{"name": "Lab"}])
+        conflict = self.send(other, id=3, type="select", printer=self.pid)
+        self.assertEqual(conflict["error"], "conflict")
+        self.assertEqual(conflict["result"], self.page.public())
+        self.assertNotIn("SECRET", json.dumps(conflict))
+        self.assertEqual(self.send(other, id=4, type="remove", printer=self.pid, revision=revision)["error"], "conflict")
+        self.send(id=5, type="remove", printer=self.pid)
+        self.assertEqual(self.send(other, id=6, type="commands", printer=self.pid, enabled=True)["error"], "conflict")
+        self.assertEqual(plugin.core.load(self.temp.name)["printers"], [])
+        self.page.on_unload()
+        self.assertEqual(registry.entries["flashforgecontrol"]["printers"], [])
+        other.on_unload()
+        self.assertNotIn("flashforgecontrol", registry.entries)
+
+    def test_external_removal_before_prepare(self):
+        self.send(id=2, type="commands", printer=self.pid, enabled=True)
+        self.send(self.second_page(), id=3, type="remove", printer=self.pid)
+        with patch.object(plugin.core, "detail") as detail:
+            self.assertEqual(self.send(id=4, type="prepare_command", printer=self.pid, action="pause")["error"], "conflict")
+            detail.assert_not_called()
+
+    def test_external_revocation_before_and_during_final_read(self):
+        for index, during in enumerate((False, True)):
+            rid = 10 * (index + 1)
+            self.send(id=rid, type="commands", printer=self.pid, enabled=True)
+            other = self.second_page()
+            def revoke(*args, other=other, **kwargs):
+                self.send(other, id=1, type="commands", printer=self.pid, enabled=False)
+                return self.job
+
+            with patch.object(plugin.core, "detail", return_value=self.job) as detail, patch.object(plugin.core, "control") as control:
+                token = self.send(id=rid+1, type="prepare_command", printer=self.pid, action="pause")["result"]["token"]
+                if during:
+                    detail.side_effect = revoke
+                else:
+                    revoke()
+                result = self.send(id=rid+2, type="confirm_command", printer=self.pid, token=token)
+                self.assertEqual(result["error"], "conflict")
+                self.assertFalse(result["result"]["printers"][0]["commands"])
+                self.assertEqual(detail.call_count, 2 if during else 1)
+                control.assert_not_called()
+
+    def test_reprint_during_preparation_never_dispatches(self):
+        self.send(id=2, type="commands", printer=self.pid, enabled=True)
+        jobs = [dict(self.job, printDuration=2, printProgress=.01), dict(self.job, printDuration=4, printProgress=.02)]
+        with patch.object(plugin.core, "detail", side_effect=jobs), patch.object(plugin.core, "control") as control:
+            token = self.send(id=3, type="prepare_command", printer=self.pid, action="pause")["result"]["token"]
+            self.page.confirmations[token]["started"] -= 4
+            self.assertEqual(self.send(id=4, type="confirm_command", printer=self.pid, token=token)["error"], "commandError")
+            control.assert_not_called()
+
+    def test_trickling_response_releases_worker_before_page_timeout(self):
+        client, server = socket.socketpair()
+        def trickle():
+            with server:
+                try:
+                    server.recv(4096)
+                    server.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+                    for _ in range(1000):
+                        server.sendall(b" ")
+                        time.sleep(.01)
+                except OSError:
+                    pass
+
+        thread = threading.Thread(target=trickle, daemon=True)
+        thread.start()
+        with patch.object(plugin.core, "OPERATION_SECONDS", .25), patch.object(
+            plugin.core.http.client.HTTPConnection, "connect", lambda conn: setattr(conn, "sock", client)
+        ):
+            started = time.monotonic()
+            result = self.send(id=2, type="refresh", printer=self.pid)
+            self.assertEqual(result["error"], "connection")
+            self.assertTrue(.2 <= time.monotonic() - started < 1.5)
+        self.assertFalse(self.page.busy.locked())
+        self.assertIn("result", self.send(id=3, type="hello"))
+        thread.join(1)
+        self.assertFalse(thread.is_alive())
 
     def test_edit_only_reuses_credentials_on_same_endpoint(self):
         self.send(id=2, type="commands", printer=self.pid, enabled=True)
@@ -212,7 +307,7 @@ class HostTests(unittest.TestCase):
             token = self.send(id=13, **prepare)["result"]["token"]
             self.assertTrue(self.send(id=14, token=token, **confirm)["result"]["sent"])
             self.assertEqual(self.send(id=15, token=token, **confirm)["error"], "commandError")
-            control.assert_called_once_with(self.page.config["printers"][0], "light_on")
+            control.assert_called_once_with(self.page.config["printers"][0], "light_on", deadline=ANY)
 
     def test_confirmation_replay_and_changed_job(self):
         self.send(id=2, type="commands", printer=self.pid, enabled=True)
@@ -282,7 +377,7 @@ class HostTests(unittest.TestCase):
         self.send(id=2, type="commands", printer=self.pid, enabled=True)
         entered, release = threading.Event(), threading.Event()
 
-        def detail(_):
+        def detail(_, **kwargs):
             entered.set()
             release.wait(2)
             return self.job
@@ -319,7 +414,7 @@ class HostTests(unittest.TestCase):
                 id=3, type="prepare_command", printer=self.pid, action="pause"
             )["result"]["token"]
 
-            def wait_detail(_):
+            def wait_detail(_, **kwargs):
                 entered.set()
                 release.wait(2)
                 return self.job
@@ -364,13 +459,12 @@ class HostTests(unittest.TestCase):
         )
         self.assertEqual(path.read_bytes(), before)
         path.write_text("{broken")
-        page = plugin.FlashforgePage()
-        page.messages = []
-        page.on_load()
-        page.on_message({"id": 3, "type": "hello"})
-        self.assertEqual(page.messages[-1]["error"], "storage")
+        page = self.second_page()
+        self.assertEqual(self.send(page, id=3, type="hello")["error"], "storage")
+        self.assertEqual(self.send(id=4, type="remove", printer=self.pid)["error"], "storage")
         self.assertEqual(path.read_text(), "{broken")
-
+        path.write_bytes(before)
+        self.assertEqual(self.send(page, id=5, type="hello")["result"], self.page.public())
 
     def test_explicit_readonly_profile(self):
         response = self.send(id=101, type='save', name='Moon', host='10.1.2.4', kind='moonraker', port=7125)
@@ -432,7 +526,7 @@ class HostTests(unittest.TestCase):
         spooler.update(caps={"spool_source": {**source, "ts": time.time()}})
         self.assertEqual(refresh(24)["slots"][0]["spool"]["id"], 7)
         registry = sys.modules[mesh.REGISTRY]
-        self.assertEqual(sorted(registry.entries), ["spooler"])
+        self.assertEqual(sorted(registry.entries), ["flashforgecontrol", "spooler"])
         self.assertEqual(registry.inbox.get("spooler", []), [])
 
 if __name__ == "__main__":

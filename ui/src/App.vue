@@ -107,7 +107,7 @@ const strings = {
       "Camera unavailable. Check whether this printer has a camera and try again.",
     elapsed: "Elapsed",
     commandsNote:
-      "Commands are off by default. Confirm the selected printer and the current job or light state before sending.",
+      "Commands are off by default and depend on firmware support. Check the physical printer and the current job or light state before sending.",
     lang: "Language",
     theme: "Theme",
     auto: "System",
@@ -129,7 +129,13 @@ const strings = {
     currentJob: "Current job",
     noJob: "No active job",
     permission: "Local network access was denied. Allow access and retry.",
-    storage: "Saved settings are unavailable or invalid.",
+    loading: "Loading printers…",
+    age: "Sample age",
+    stale: "Out of date",
+    uniqueNames: "Use a unique name for each printer across all windows and plugins.",
+    filesError: "Could not load the printer’s file list.",
+    conflict: "Settings changed in another window. Review the updated list and make your change again.",
+    storage: "Cannot read or save settings. Check storage access. If printers.json is damaged, keep a copy, restore a valid backup and retry.",
     busy: "Another request is in progress. Try again.",
     removeTitle: "Remove printer?",
     cameraHint: "Load a current image from the printer camera.",
@@ -283,7 +289,7 @@ const strings = {
       "Câmera indisponível. Confira se esta impressora tem câmera e tente novamente.",
     elapsed: "Decorrido",
     commandsNote:
-      "Os comandos começam desativados. Confirme a impressora selecionada e o trabalho atual ou o estado da luz antes de enviar.",
+      "Os comandos começam desativados e dependem do firmware. Confira a impressora física e o trabalho atual ou o estado da luz antes de enviar.",
     lang: "Idioma",
     theme: "Tema",
     auto: "Sistema",
@@ -307,7 +313,13 @@ const strings = {
     noJob: "Nenhum trabalho ativo",
     permission:
       "O acesso à rede local foi negado. Permita o acesso e tente novamente.",
-    storage: "As configurações salvas estão indisponíveis ou são inválidas.",
+    loading: "Carregando impressoras…",
+    age: "Idade da leitura",
+    stale: "Leitura vencida",
+    uniqueNames: "Use um nome único para cada impressora em todas as janelas e plugins.",
+    filesError: "Não foi possível listar os arquivos da impressora.",
+    conflict: "Outra janela alterou as configurações. Confira a lista atualizada e refaça a alteração.",
+    storage: "Não foi possível ler ou salvar as configurações. Confira o acesso ao armazenamento. Se printers.json estiver danificado, preserve uma cópia, restaure um backup válido e tente novamente.",
     busy: "Outra solicitação está em andamento. Tente novamente.",
     removeTitle: "Remover impressora?",
     cameraHint: "Carregue uma imagem atual da câmera da impressora.",
@@ -364,11 +376,13 @@ const t = computed(() => strings[language.value]);
 const theme = ref("auto");
 const printers = ref([]),
   active = ref(""),
-  status = ref(null),
+  loaded = ref(false),
+  sample = ref(null),
   frame = ref("");
 const busy = ref(false),
   editing = ref(false),
   error = ref(""),
+  auxiliary = ref(""),
   notice = ref("");
 const ticket = ref(null),
   confirmDialog = ref(null),
@@ -398,6 +412,8 @@ function sameCameraJob(a, b) {
     (a.progress == null || (b.progress != null && b.progress >= a.progress));
 }
 const fresh = computed(() => !!readingAt.value && now.value >= readingAt.value && now.value - readingAt.value < 30000);
+const status = computed(() => fresh.value ? sample.value : null);
+const age = computed(() => Math.floor((now.value - readingAt.value) / 1000));
 const cameraReady = computed(() => fresh.value && sameCameraJob(status.value, status.value));
 const captureTime = computed(() => new Date(capturedAt.value).toLocaleTimeString(language.value === "pt" ? "pt-BR" : "en"));
 function filamentMatch(slot) {
@@ -445,6 +461,7 @@ const stageText = computed(() => {
 });
 function hidden() {
   if (document.hidden) {
+    generation++;
     closeConfirm();
     stopCamera();
     readingAt.value = 0;
@@ -486,30 +503,38 @@ let seq = 0,
   expiry,
   generation = 0,
   disposed = false,
-  retryAction = null;
+  bridge, revision, ageTimer, retryAuxiliary, retryAction;
 const pending = new Map();
 function emptyForm() {
   return { name: "", host: "", serial: "", code: "", kind: "flashforge", port: 7125 };
 }
 function request(type, fields = {}) {
   return new Promise((resolve, reject) => {
-    if (!window.orca) return reject("unavailable");
+    if (!window.orca?.postMessage) return reject("unavailable");
     const id = ++seq;
     const timeout = setTimeout(() => {
       pending.delete(id);
-      reject(type === "confirm_command" ? "commandError" : "connection");
+      reject(type === "confirm_command" ? "commandError" : type === "hello" ? "unavailable" : "connection");
     }, 15000);
     pending.set(id, { resolve, reject, timeout });
-    window.orca.postMessage({ type, id, ...fields });
+    try {
+      window.orca.postMessage({ type, id, revision, ...fields });
+    } catch {
+      clearTimeout(timeout);
+      pending.delete(id);
+      reject(type === "confirm_command" ? "commandError" : "unavailable");
+    }
   });
 }
 function update(data) {
+  revision = data.revision;
   printers.value = data.printers;
   active.value = data.active;
 }
 function clearView() {
   generation++;
-  status.value = null;
+  sample.value = null;
+  auxiliary.value = "";
   stopCamera();
   files.value = null; fileFilter.value = ""; projectSlots.value = null; readingAt.value = 0;
 }
@@ -524,26 +549,40 @@ function applyTheme() {
 function setLanguage() {
   document.documentElement.lang = language.value === "pt" ? "pt-BR" : "en";
 }
-async function execute(work, { clearError = true } = {}) {
+async function execute(work, retryOptional) {
   if (busy.value || disposed) return false;
   busy.value = true;
-  if (clearError) {
-    error.value = "";
-    notice.value = "";
-  }
+  error.value = "";
+  notice.value = "";
+  if (retryOptional) auxiliary.value = "";
   try {
     await work();
     return true;
   } catch (e) {
     stopCamera();
-    if (!disposed) error.value = typeof e === "string" ? e : "unknown";
+    if (disposed) return false;
+    const code = typeof e === "string" ? e : "unknown";
+    if (code === "storage" || code === "conflict") {
+      closeConfirm();
+      clearView();
+      edit(false);
+      if (code === "storage") {
+        loaded.value = false;
+        printers.value = [];
+        active.value = "";
+      }
+    } else if (retryOptional && readingAt.value) {
+      auxiliary.value = retryOptional === loadFiles && code === "connection" ? "filesError" : code;
+      retryAuxiliary = retryOptional;
+      return false;
+    }
+    error.value = code;
     return false;
   } finally {
     busy.value = false;
   }
 }
 async function refresh(retry = false) {
-  retryAction = () => refresh(true);
   if (
     !active.value ||
     editing.value ||
@@ -552,6 +591,7 @@ async function refresh(retry = false) {
     busy.value
   )
     return;
+  retryAction = () => refresh(true);
   const printer = active.value,
     gen = generation;
   const ok = await execute(async () => {
@@ -561,7 +601,7 @@ async function refresh(retry = false) {
       if (gen !== generation || active.value !== printer) return;
       const previous = status.value;
       if (previous && !sameCameraJob(previous, result)) stopCamera();
-      status.value = result;
+      sample.value = result;
       if (!document.hidden) { readingAt.value = requestedAt; now.value = Date.now(); }
     } catch (e) {
       if (gen === generation) clearView();
@@ -571,7 +611,15 @@ async function refresh(retry = false) {
   if (ok && autoCamera.value && !document.hidden && gen === generation) await camera(false);
 }
 async function load() {
-  const ok = await execute(async () => update(await request("hello")));
+  const ok = await execute(async () => {
+    if (!window.orca?.onMessage) throw "unavailable";
+    if (bridge !== window.orca) {
+      window.orca.onMessage(receive);
+      bridge = window.orca;
+    }
+    update(await request("hello"));
+    loaded.value = true;
+  });
   if (ok) await refresh();
 }
 async function changePrinter(event) {
@@ -617,7 +665,6 @@ async function remove() {
   }
 }
 async function camera(retry = true) {
-  retryAction = () => camera(true);
   const printer = active.value, job = status.value,
     gen = generation, cameraGen = cameraGeneration;
   if (!cameraReady.value || document.hidden) { stopCamera(); return; }
@@ -625,10 +672,18 @@ async function camera(retry = true) {
     const result = await request("camera", { printer, retry: retry === true });
     if (gen !== generation || cameraGen !== cameraGeneration || active.value !== printer || document.hidden) return;
     const requestedAt = Date.now();
-    const latest = await request("refresh", { printer, retry: false });
+    let latest;
+    try {
+      latest = await request("refresh", { printer, retry: false });
+    } catch (e) {
+      if (gen !== generation || cameraGen !== cameraGeneration) return;
+      clearView();
+      retryAction = () => refresh(true);
+      throw e;
+    }
     if (gen !== generation || cameraGen !== cameraGeneration || active.value !== printer || document.hidden) return;
-    if (!sameCameraJob(job, latest)) { stopCamera(); status.value = latest; readingAt.value = requestedAt; now.value = Date.now(); return; }
-    status.value = latest;
+    if (!sameCameraJob(job, latest)) { stopCamera(); sample.value = latest; readingAt.value = requestedAt; now.value = Date.now(); return; }
+    sample.value = latest;
     readingAt.value = requestedAt; now.value = Date.now();
     if ((retry === true || autoCamera.value) && cameraReady.value) {
       capturedAt.value = requestedAt;
@@ -636,25 +691,23 @@ async function camera(retry = true) {
       clearTimeout(frameExpiry);
       frameExpiry = setTimeout(stopCamera, 30000 - (now.value - requestedAt));
     }
-  });
+  }, () => camera(true));
 }
 async function loadFiles() {
   const printer = active.value, gen = generation;
-  retryAction = loadFiles;
   await execute(async () => {
     files.value = null;
     const result = await request("files", { printer, retry: true });
     if (gen === generation && printer === active.value) files.value = result;
-  });
+  }, loadFiles);
 }
 async function loadProject() {
   const printer = active.value, gen = generation;
-  retryAction = loadProject;
   await execute(async () => {
     projectSlots.value = null;
     const result = await request("project", { printer, retry: true });
     if (gen === generation && printer === active.value) projectSlots.value = result;
-  });
+  }, loadProject);
 }
 async function toggleCamera(event) {
   autoCamera.value = event.target.checked;
@@ -670,6 +723,8 @@ async function toggleCommands(event) {
   if (!ok) event.target.checked = !!selected.value?.commands;
 }
 async function prepare(action) {
+  now.value = Date.now();
+  if (!fresh.value || document.hidden) return;
   stopCamera();
   retryAction = () => prepare(action);
   const printer = active.value,
@@ -680,7 +735,11 @@ async function prepare(action) {
       action,
       retry: true,
     });
-    if (gen !== generation || printer !== active.value) return;
+    now.value = Date.now();
+    if (gen !== generation || printer !== active.value || !fresh.value || document.hidden) {
+      void request("dismiss").catch(() => {});
+      return;
+    }
     ticket.value = { ...result, printer };
     await nextTick();
     if (document.hidden) return closeConfirm();
@@ -702,6 +761,8 @@ function closeConfirm(expired = false) {
 async function sendCommand() {
   const receipt = ticket.value;
   if (!receipt || busy.value) return;
+  now.value = Date.now();
+  if (!fresh.value || document.hidden) return closeConfirm(true);
   clearTimeout(expiry);
   ticket.value = null;
   confirmDialog.value?.close();
@@ -725,17 +786,24 @@ function errorText(code) {
     t.value[code === "settings" ? "settingsError" : code] || t.value.unknown
   );
 }
+function receive(m) {
+  const p = pending.get(m?.id);
+  if (m?.type !== "reply" || !p) return;
+  clearTimeout(p.timeout);
+  pending.delete(m.id);
+  if (m.error === "conflict") update(m.result);
+  m.error ? p.reject(m.error) : p.resolve(m.result);
+}
 onMounted(() => {
   applyTheme();
   document.addEventListener("visibilitychange", hidden);
-  if (window.orca)
-    window.orca.onMessage((m) => {
-      const p = pending.get(m?.id);
-      if (m?.type !== "reply" || !p) return;
-      clearTimeout(p.timeout);
-      pending.delete(m.id);
-      m.error ? p.reject(m.error) : p.resolve(m.result);
-    });
+  ageTimer = setInterval(() => {
+    now.value = Date.now();
+    if (!fresh.value) {
+      if (ticket.value) closeConfirm(true);
+      if (frame.value || autoCamera.value) stopCamera();
+    }
+  }, 1000);
   void load();
   poll = setInterval(() => {
     if (!document.hidden && !error.value && !fastCamera.value) void refresh();
@@ -750,6 +818,7 @@ onMounted(() => {
 onUnmounted(() => {
   disposed = true;
   document.removeEventListener("visibilitychange", hidden);
+  clearInterval(ageTimer);
   clearInterval(poll);
   clearInterval(fastPoll);
   clearTimeout(frameExpiry);
@@ -789,24 +858,29 @@ onUnmounted(() => {
         >
       </div>
     </header>
+    <p v-if="!loaded && busy" role="status">{{ t.loading }}</p>
     <p v-if="error" class="notice error" role="alert">
       {{ errorText(error) }}
       <button
         v-if="
-          selected &&
-          !editing &&
-          ['permission', 'connection', 'auth', 'moonDenied'].includes(error)
+          !loaded || (selected && !editing &&
+          ['permission', 'connection', 'auth', 'moonDenied'].includes(error))
         "
         class="quiet"
         :disabled="busy"
-        @click="retryAction?.()"
+        @click="loaded ? retryAction?.() : load()"
       >
         {{ t.retry }}
       </button>
     </p>
+    <p v-if="auxiliary" class="notice error" role="alert">
+      {{ errorText(auxiliary) }}
+      <button class="quiet" :disabled="busy" @click="retryAuxiliary?.()">{{ t.retry }}</button>
+    </p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <form v-if="editing" class="panel form" @submit.prevent="save">
       <p class="eyebrow">FLASHFORGE CONTROL</p>
+      <p class="hint">{{ t.uniqueNames }}</p>
       <h2>{{ editingId ? t.edit : t.add }}</h2>
       <p class="hint">{{ form.kind === "moonraker" ? t.moonNote : editingId ? t.keepCredentials : t.setup }}</p>
       <label>{{ t.connectionType }}<select v-model="form.kind" :disabled="busy || !!editingId" @change="form.serial = form.code = ''"><option value="flashforge">{{ t.stockConnection }}</option><option value="moonraker">{{ t.moonConnection }}</option></select></label>
@@ -859,7 +933,7 @@ onUnmounted(() => {
         </button>
       </div>
     </form>
-    <template v-else
+    <template v-else-if="loaded"
       ><section v-if="!selected" class="panel empty">
         <p class="eyebrow">FLASHFORGE CONTROL</p>
         <h2>{{ t.noPrinters }}</h2>
@@ -879,7 +953,8 @@ onUnmounted(() => {
             </select></label
           ><span v-if="selected.kind === 'moonraker'" class="connection">{{ t.moonConnection }}</span><span class="connection"
             ><i :class="{ online: status }"></i
-            >{{ status ? t.connected : t.disconnected }}</span
+            >{{ status ? t.connected : readingAt ? t.stale : t.disconnected }}
+            <span v-if="readingAt && age >= 0">{{ t.age }} · {{ age }} s</span></span
           >
           <div class="toolbar-actions">
             <button class="quiet" :disabled="busy" @click="refresh(true)">
@@ -892,6 +967,7 @@ onUnmounted(() => {
             </button><button class="quiet" :disabled="busy" @click="edit(true, true)">{{ t.edit }}</button>
           </div>
         </section>
+        <p class="hint names">{{ t.uniqueNames }}</p>
         <section class="panel job">
           <div class="heading">
             <div>

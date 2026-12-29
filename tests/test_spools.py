@@ -13,7 +13,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1] / "src/flashforgecontrol"
 package = types.ModuleType("_flashforgecontrol_spools")
 package.__path__ = [str(PACKAGE)]
-package.VERSION = "0.1.0"
+package.VERSION = "0.1.1"
 sys.modules[package.__name__] = package
 spools = importlib.import_module(package.__name__ + ".spools")
 mesh = importlib.import_module(package.__name__ + ".mesh")
@@ -155,7 +155,7 @@ class MeshReaderTests(unittest.TestCase):
     def setUp(self):
         self.spooler = mesh.Mesh("spooler", "Spooler", "0.48.4")
         self.addCleanup(self.spooler.leave)
-        self.reader = spools.Reader("0.1.0")
+        self.reader = spools.Reader("0.1.1")
 
     def test_reads_only_and_never_joins(self):
         self.assertEqual(self.reader.snapshot(), {"state": "absent"})

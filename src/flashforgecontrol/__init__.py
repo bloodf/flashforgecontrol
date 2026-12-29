@@ -15,7 +15,7 @@ import orca
 from . import core, moonraker, project, spools
 from .agent import FlashforgeAgent
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def stored_origins():
@@ -76,6 +76,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         try:
             self.folder = orca.host.plugin.storage()
             self.config = core.load(self.folder)
+            self.stock.publish(self.folder)
         except (AttributeError, OSError, RuntimeError, ValueError, TypeError):
             self.config = None
 
@@ -83,7 +84,14 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         self.closed.set()
         self.revoked.set()
         self.confirmations.clear()
+        if self.stock:
+            self.stock.close()
         self.stock = None
+
+    def _publish_names(self):
+        stock = self.stock
+        if stock:
+            stock.publish(self.folder)
 
     def public(self):
         return {
@@ -97,6 +105,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                 for p in self.config["printers"]
             ],
             "active": self.config["active"],
+            "revision": self.config.get("revision"),
         }
 
     def selected(self, message):
@@ -119,7 +128,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         rid, kind = message["id"], message.get("type")
         if self.closed.is_set():
             return
-        if self.config is None:
+        if self.config is None and kind != "hello":
             self.reply(rid, error="storage")
             return
         if kind in ("select", "save", "remove", "commands", "dismiss"):
@@ -145,6 +154,9 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                 self.busy.release()
             return
         try:
+            deadline = time.monotonic() + core.OPERATION_SECONDS
+            if kind == "hello" and not self.folder:
+                self.folder = orca.host.plugin.storage()
             if "retry" in message and type(message["retry"]) is not bool:
                 raise ValueError("Invalid retry")
             if kind == "save":
@@ -158,24 +170,32 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                 if message.get("retry") is True:
                     ask_access(printer["host"], 8080 if kind == "camera" else printer.get("port", 8898))
             worker = threading.Thread(
-                target=self._run, args=(rid, message.copy(), cancel), daemon=True
+                target=self._run, args=(rid, message.copy(), cancel, deadline), daemon=True
             )
             worker.start()
         except PermissionError:
             self.busy.release()
-            self.reply(rid, error="permission")
+            self.reply(rid, error="storage" if kind == "hello" else "permission")
         except (ValueError, TypeError, AttributeError, StopIteration):
             self.busy.release()
-            self.reply(rid, error="settings")
+            self.reply(rid, error="storage" if kind == "hello" else "settings")
         except (OSError, RuntimeError):
             self.busy.release()
-            self.reply(rid, error="permission")
+            self.reply(rid, error="storage" if kind == "hello" else "permission")
 
-    def _run(self, rid, message, cancel):
+    def _run(self, rid, message, cancel, deadline):
         kind = message.get("type")
         try:
-            result = self._handle(message, cancel)
+            result = self._handle(message, cancel, deadline)
             values = {"result": result}
+        except core.Conflict as exc:
+            self.confirmations.clear()
+            self.config = exc.current
+            self._publish_names()
+            values = {"error": "conflict", "result": self.public()}
+        except core.StorageError:
+            self.confirmations.clear()
+            values = {"error": "storage"}
         except moonraker.AccessDenied:
             values = {"error": "moonDenied"}
         except core.AuthenticationError:
@@ -265,32 +285,46 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
         result = spools.read(getattr(self, "stock", None), printer["name"], names, view)
         return {**view, "spools": spools.panel(result, printer)}
 
-    def _handle(self, message, cancel):
+    def _handle(self, message, cancel, deadline):
         kind = message.get("type")
+        if kind == "hello" or ("revision" in message and message["revision"] != self.config.get("revision")):
+            self.confirmations.clear()
+            try:
+                current = core.load(self.folder)
+            except (ValueError, OSError, TypeError, RecursionError) as exc:
+                self.config = None
+                raise core.StorageError from exc
+            if kind != "hello":
+                raise core.Conflict(current)
+            self.config = current
+            self._publish_names()
+            return self.public()
         if kind in ("refresh", "files", "camera", "prepare_command", "confirm_command"):
-            printer = self.selected(message)
+            with core.locked(self.folder, self.config, deadline):
+                printer = self.selected(message)
             if printer.get("kind") == "moonraker":
                 if kind != "refresh":
                     raise ValueError("Read-only Moonraker connection")
-                return core.redact(self._with_spools(printer, moonraker.read(printer)), (printer["host"],))
+                return core.redact(self._with_spools(printer, moonraker.read(printer, deadline=deadline)), (printer["host"],))
             if kind in ("refresh", "files"):
                 result = (
-                    core.files(printer)
+                    core.files(printer, deadline=deadline)
                     if kind == "files"
-                    else self._with_spools(printer, core.report(core.detail(printer)))
+                    else self._with_spools(printer, core.report(core.detail(printer, deadline=deadline)))
                 )
                 return core.redact(
                     result, (printer["serial"], printer["code"], printer["host"])
                 )
             if kind == "camera":
-                return {"jpeg": base64.b64encode(core.camera(printer)).decode("ascii")}
+                return {"jpeg": base64.b64encode(core.camera(printer, deadline=deadline)).decode("ascii")}
             if printer.get("commands") is not True:
                 raise ValueError("Commands disabled")
             if kind == "prepare_command":
                 self.confirmations.clear()
+                started = time.monotonic()
                 action = message.get("action")
                 light = action in core.LIGHT_ACTIONS
-                detail = core.detail(printer)
+                detail = core.detail(printer, deadline=deadline)
                 if light:
                     identity = core.light_identity(detail, action)
                     preview = {"light": identity[0] == "open"}
@@ -309,6 +343,7 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                     "printer": printer,
                     "action": action,
                     "identity": identity,
+                    "started": started,
                     "expires": time.monotonic() + 30,
                     "cancel": cancel,
                 }
@@ -335,21 +370,25 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             ):
                 raise ValueError("Confirmation expired")
             action = receipt["action"]
-            detail = core.detail(printer)
+            detail = core.detail(printer, deadline=deadline)
             if action in core.LIGHT_ACTIONS:
                 unchanged = core.light_identity(detail, action) == receipt["identity"]
             else:
-                unchanged = core.same_job(receipt["identity"], core.job_identity(detail, action))
-            if (
-                cancel.is_set()
-                or receipt["cancel"].is_set()
-                or self.closed.is_set()
-                or self.selected(message) != printer
-                or receipt["expires"] <= time.monotonic()
-                or not unchanged
-            ):
-                raise ValueError("Printer state changed")
-            core.control(printer, action)
+                unchanged = core.same_job(
+                    receipt["identity"], core.job_identity(detail, action),
+                    time.monotonic() - receipt["started"],
+                )
+            with core.locked(self.folder, self.config, deadline):
+                if (
+                    cancel.is_set()
+                    or receipt["cancel"].is_set()
+                    or self.closed.is_set()
+                    or self.selected(message) != printer
+                    or receipt["expires"] <= time.monotonic()
+                    or not unchanged
+                ):
+                    raise ValueError("Printer state changed")
+                core.control(printer, action, deadline=min(deadline, receipt["expires"]))
             return {"sent": True}
         config = json.loads(json.dumps(self.config))
         if kind == "save":
@@ -384,12 +423,11 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
                 if printer.get("kind") == "moonraker":
                     raise ValueError("Read-only Moonraker connection")
                 printer["commands"] = message["enabled"]
-        elif kind != "hello":
+        else:
             raise ValueError("Unknown request")
-        if kind != "hello":
-            core.validate(config)
-            core.save(self.folder, config)
-            self.config = config
+        core.save(self.folder, config, self.config, deadline=deadline)
+        self.config = config
+        self._publish_names()
         return self.public()
 
 

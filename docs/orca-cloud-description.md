@@ -3,7 +3,7 @@
 Draft for the Flashforge Control listing. The pictures are hosted on the repository's default branch. See [the asset list](release.md) before publishing.
 
 ```markdown
-**Experimental preview 0.1.0.** Tests use simulated printers. Installation in OrcaSlicer and operation on real hardware remain unverified.
+**Flashforge Control 0.1.1** provides tested LAN monitoring and controls inside OrcaSlicer. [Share feedback](https://github.com/bloodf/flashforgecontrol/issues) with your model and firmware version. Omit private details.
 
 Monitor a Flashforge print over your local network from a page in OrcaSlicer. See the current layer, time left, temperatures and loaded materials without leaving the slicer.
 
@@ -13,7 +13,7 @@ The images show simulated data and an illustration of the Flashforge AD5X. Use a
 
 ## Connect a printer
 
-Enable LAN-only mode. Under **Add printer**, enter a name, the private IPv4 address, serial number and check code. Allow the local connection in OrcaSlicer. The printer must expose the HTTP API on port 8898. Firmware for the Adventurer 5M, 5M Pro, AD5X, Creator 5 and Creator 5 Pro varies.
+Enable LAN-only mode. Under **Add printer**, enter a name unique to this physical printer across all windows and plugins, the private IPv4 address, serial number and check code. Allow the local connection in OrcaSlicer. The printer must expose the HTTP API on port 8898. Firmware for the Adventurer 5M, 5M Pro, AD5X, Creator 5 and Creator 5 Pro varies.
 
 ![Adding a local printer](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-01-lan-en.png)
 

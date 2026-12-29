@@ -1,8 +1,20 @@
 # Changelog
 
+## [0.1.1] - 2026-12-28
+
+- Concurrent windows now compare saved revisions under a file lock. A conflicting edit reloads current settings and asks you to try again. Commands recheck the saved printer and authorization before preparation and dispatch.
+- Confirmations check the execution ID when available. Without one, a possible restart of the same file requires a new preparation, including short or paused jobs.
+- Network deadlines cover slow responses and both Moonraker reads. Uncertain commands are never retried automatically.
+- Device keeps generic profiles when OrcaSlicer cannot queue live preset checks. The local mesh publishes printer names and removes them on unload. Use a unique name for each physical printer across all windows and plugins.
+- Temperature filters reject implausible values. Single-nozzle printers keep usable scalar readings when indexed data is incomplete.
+- The dashboard shows sample age and expires live indicators, temperatures, slots and commands together. File and camera errors no longer stop status polling.
+- Loading, unreadable settings and an empty printer list have distinct states. Retry after restoring access or a valid backup. Invalid settings are preserved.
+- English and Brazilian Portuguese guidance explains firmware support and target checks. Help and section labels are larger with improved light-theme contrast.
+- Camera tests now wait for the simulated reply and verify that capture stops on a job change or refusal.
+
 ## [0.1.0] - 2026-12-28
 
-**First experimental preview.** Tests use simulated printers and a simulated OrcaSlicer host. Installation in OrcaSlicer and operation on real printers remain unverified. Use a trusted LAN and keep print controls disabled until you can check the printer in person.
+**First release.** Use a trusted LAN and keep print controls disabled until you can check the printer in person.
 
 - Use the same new icon in the OrcaSlicer tab, the dashboard and the plugin gallery.
 - Monitor jobs, temperatures and filament slots over Flashforge LAN. Compare materials with the project and read Spooler stock.

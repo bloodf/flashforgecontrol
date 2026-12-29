@@ -1,14 +1,19 @@
 """Private Flashforge LAN transport and settings."""
 
+import http.client
 import ipaddress
 import json
 import math
 import os
 import re
+import socket
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 MAX_RESPONSE = 1024 * 1024
@@ -40,12 +45,57 @@ class PrinterResponseError(ValueError):
         super().__init__("Printer rejected request")
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+OPERATION_SECONDS = 10
 
 
-def request(printer, path, payload=None, opener=None):
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("Operation expired")
+    return seconds
+
+
+def _interrupt(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+@contextmanager
+def response_for(req, opener, deadline, idle=5):
+    # One absolute budget also covers headers and slow, continuously arriving bodies.
+    timeout = min(idle, remaining(deadline))
+    if opener is not None:
+        with opener.open(req, timeout=timeout) as response:
+            yield response
+        remaining(deadline)
+        return
+    connection = http.client.HTTPConnection(req.host, timeout=timeout)
+    try:
+        connection.connect()
+        timer = threading.Timer(remaining(deadline), _interrupt, (connection.sock,))
+        timer.daemon = True
+        timer.start()
+        try:
+            remaining(deadline)
+            connection.request(req.get_method(), req.selector, req.data, dict(req.header_items()))
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise urllib.error.HTTPError(req.full_url, response.status, "Rejected", response.headers, None)
+                yield response
+                remaining(deadline)
+        finally:
+            timer.cancel()
+    except http.client.HTTPException as exc:
+        raise ConnectionError("Incomplete response") from exc
+    finally:
+        connection.close()
+
+
+def request(printer, path, payload=None, opener=None, *, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + OPERATION_SECONDS
     host = address(printer["host"])
     data = {"serialNumber": printer["serial"], "checkCode": printer["code"]}
     if payload is not None:
@@ -57,11 +107,8 @@ def request(printer, path, payload=None, opener=None):
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
-    opener = opener or urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), NoRedirect()
-    )
     try:
-        with opener.open(req, timeout=5) as response:
+        with response_for(req, opener, deadline) as response:
             raw = response.read(MAX_RESPONSE + 1)
         if len(raw) > MAX_RESPONSE:
             raise ValueError("Response too large")
@@ -84,6 +131,7 @@ def request(printer, path, payload=None, opener=None):
             raise PrinterResponseError(int(code))
         return data
     except urllib.error.HTTPError as exc:
+        exc.close()
         if exc.code in (401, 403):
             raise AuthenticationError("Printer rejected credentials") from None
         raise ConnectionError("Printer request failed") from None
@@ -97,8 +145,8 @@ def request(printer, path, payload=None, opener=None):
         raise ValueError("Invalid response") from None
 
 
-def detail(printer, opener=None):
-    data = request(printer, "detail", opener=opener)
+def detail(printer, opener=None, *, deadline=None):
+    data = request(printer, "detail", opener=opener, deadline=deadline)
     if not isinstance(data.get("detail"), dict):
         raise TypeError("Invalid response")
     return data["detail"]
@@ -107,9 +155,9 @@ def detail(printer, opener=None):
 MAX_FILES = 512
 
 
-def files(printer, opener=None):
+def files(printer, opener=None, *, deadline=None):
     """List stored print files, with optional AD5X metadata and no file operations."""
-    data = request(printer, "gcodeList", opener=opener)
+    data = request(printer, "gcodeList", opener=opener, deadline=deadline)
     names = data.get("gcodeList")
     details = data.get("gcodeListDetail", [])
     if names is None and "gcodeListDetail" in data and isinstance(details, list):
@@ -204,13 +252,13 @@ def light_identity(detail, action):
     return state, model.strip().lower(), pid
 
 
-def control(printer, action, opener=None):
+def control(printer, action, opener=None, *, deadline=None):
     if action in LIGHT_ACTIONS:
         request(
             printer,
             "control",
             {"cmd": "lightControl_cmd", "args": {"status": LIGHT_ACTIONS[action]}},
-            opener,
+            opener, deadline=deadline,
         )
         return
     if action not in ("pause", "continue", "cancel"):
@@ -219,7 +267,7 @@ def control(printer, action, opener=None):
         printer,
         "control",
         {"cmd": "jobCtl_cmd", "args": {"jobID": "", "action": action}},
-        opener,
+        opener, deadline=deadline,
     )
 
 
@@ -260,26 +308,35 @@ def job_identity(detail, action):
         or not 0 <= progress <= 1
     ):
         raise ValueError("Invalid job telemetry")
-    return (state, file, model, pid, duration, progress)
+    run = detail.get("jobID")
+    if run is None or run in ("", "0") or (type(run) is int and run == 0):
+        run = None
+    elif not ((type(run) is int and run > 0) or
+              (isinstance(run, str) and run.strip() == run and run.isprintable() and len(run) <= 128)):
+        raise ValueError("Invalid job ID")
+    return (state, file, model, pid, duration, progress, run)
 
 
-def same_job(before, after):
-    return before[:4] == after[:4] and after[4] >= before[4] and after[5] >= before[5]
+def same_job(before, after, interval):
+    if (before[:4] != after[:4] or after[4] < before[4] or after[5] < before[5]
+            or not math.isfinite(interval) or interval < 0):
+        return False
+    if before[6] is not None or after[6] is not None:
+        return before[6] == after[6]
+    # Elapsed seconds may stop while paused. Allow one tick of rounding, never a possible restart.
+    return interval + 1 < after[4] <= before[4] + interval + 1
 
 
-def camera(printer, opener=None, clock=time.monotonic):
+def camera(printer, opener=None, clock=time.monotonic, *, deadline=None):
     """Read one bounded JPEG from the documented same-host MJPEG stream, without credentials."""
     host = address(printer["host"])
     req = urllib.request.Request(
         "http://" + host + ":8080/?action=stream",
         headers={"Accept": "multipart/x-mixed-replace, image/jpeg"},
     )
-    opener = opener or urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), NoRedirect()
-    )
-    deadline = clock() + 5
+    deadline = min(deadline, clock() + 5) if deadline is not None else clock() + 5
     try:
-        with opener.open(req, timeout=2) as response:
+        with response_for(req, opener, deadline, idle=2) as response:
             data = bytearray()
             start = -1
             while len(data) <= MAX_RESPONSE and clock() < deadline:
@@ -362,6 +419,11 @@ def _station_stage(raw, name):
         "label": _AD5X_ACTIONS.get(action, "") if model == "ad5x" else "",
         "held": not name and type(present) is int and present == 1,
     }
+
+
+def temperature(value, label):
+    maximum = {"Bed": 200, "Chamber": 150}.get(label, 500)
+    return value if type(value) in (int, float) and 0 <= value <= maximum else None
 
 
 def report(d):
@@ -457,39 +519,34 @@ def report(d):
     # Only fields independently named in public API references are exposed.
     temps = []
     currents, targets = d.get("nozzleTemps"), d.get("nozzleTargetTemps")
-    has_arrays = isinstance(currents, list) or isinstance(targets, list)
-    if has_arrays:
-        count = min(
-            4,
-            max(
-                len(currents) if isinstance(currents, list) else 0,
-                len(targets) if isinstance(targets, list) else 0,
-            ),
-        )
-        for i in range(count):
-            c = (
-                num(currents[i])
-                if isinstance(currents, list) and i < len(currents)
-                else None
-            )
-            target = (
-                num(targets[i])
-                if isinstance(targets, list) and i < len(targets)
-                else None
-            )
-            if c is not None or target is not None:
-                temps.append({"label": f"Tool {i}", "current": c, "target": target})
+    currents = currents if isinstance(currents, list) else []
+    targets = targets if isinstance(targets, list) else []
+    count = max(len(currents), len(targets))
+    single = type(d.get("nozzleCnt")) is int and d["nozzleCnt"] == 1
+    if single:
+        # Ignore unused array positions on single-tool firmware.
+        count = 1
+    for i in range(min(4, count)):
+        c = temperature(currents[i], "Nozzle") if i < len(currents) else None
+        t = temperature(targets[i], "Nozzle") if i < len(targets) else None
+        if single:
+            if c is None:
+                c = temperature(d.get("rightTemp"), "Nozzle")
+            if t is None:
+                t = temperature(d.get("rightTargetTemp"), "Nozzle")
+        if c is not None or t is not None:
+            temps.append({"label": "Nozzle" if single else f"Tool {i}", "current": c, "target": t})
     fields = [
         ("Bed", "platTemp", "platTargetTemp"),
         ("Chamber", "chamberTemp", "chamberTargetTemp"),
     ]
-    if not has_arrays and not (type(d.get("nozzleCnt")) is int and d["nozzleCnt"] > 1):
+    if not count and d.get("nozzleCnt") is None:
         fields += [
             ("Nozzle", "rightTemp", "rightTargetTemp"),
             ("Left nozzle", "leftTemp", "leftTargetTemp"),
         ]
     for label, current, target in fields:
-        c, t = num(d.get(current)), num(d.get(target))
+        c, t = temperature(d.get(current), label), temperature(d.get(target), label)
         if c is not None or t is not None:
             temps.append({"label": label, "current": c, "target": t})
 
@@ -532,6 +589,8 @@ MAX_CONFIG_BYTES = 64 * 1024
 def validate(data):
     if (
         not isinstance(data, dict)
+        or ("revision" in data and (not isinstance(data["revision"], str)
+                                    or not re.fullmatch(r"[0-9a-f]{32}", data["revision"])))
         or not isinstance(data.get("printers"), list)
         or len(data["printers"]) > MAX_PRINTERS
         or not isinstance(data.get("active"), str)
@@ -595,15 +654,71 @@ def load(folder):
         return {"printers": [], "active": ""}
 
 
-def save(folder, data):
+class Conflict(Exception):
+    def __init__(self, current):
+        self.current = current
+        super().__init__("Settings changed")
+
+
+class StorageError(Exception):
+    pass
+
+
+@contextmanager
+def locked(folder, expected, deadline):
+    # Lock a stable sibling: replacing printers.json changes its inode.
+    try:
+        if not folder:
+            raise OSError("Storage unavailable")
+        handle = (Path(folder) / "printers.lock").open("a+b")
+    except OSError as exc:
+        raise StorageError from exc
+    with handle:
+        try:
+            while True:
+                remaining(deadline)
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except (BlockingIOError, PermissionError):
+                    time.sleep(min(0.025, remaining(deadline)))
+            current = load(folder)
+        except (OSError, ValueError, RecursionError) as exc:
+            raise StorageError from exc
+        if expected is not None and current != expected:
+            raise Conflict(current)
+        yield current
+
+
+def save(folder, data, expected=None, *, deadline=None):
     validate(data)
+    if deadline is None:
+        deadline = time.monotonic() + OPERATION_SECONDS
+    with locked(folder, expected, deadline) as current:
+        if data.get("revision") != current.get("revision"):
+            raise Conflict(current)
+        updated = {**data, "revision": uuid.uuid4().hex}
+        _replace(folder, updated)
+        data["revision"] = updated["revision"]
+
+
+def _replace(folder, data):
     if not folder or not Path(folder).is_dir():
         raise OSError("Storage unavailable")
+    body = json.dumps(data, ensure_ascii=False).encode()
+    if len(body) > MAX_CONFIG_BYTES:
+        raise ValueError("Settings too large")
     path = Path(folder)
     fd, temp = tempfile.mkstemp(prefix=".printers-", dir=path)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
             f.flush()
             os.fsync(f.fileno())
         os.replace(temp, path / "printers.json")

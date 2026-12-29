@@ -2,8 +2,8 @@
 
 Spooler (https://github.com/bloodf/spooler) publishes its Spoolman stock in memory as the "spool_source" capability of
 the plugin mesh that OrcaSlicer plugins share in one Python process. This module reads that capability through
-mesh.peer("spooler").cap("spool_source", 1). It never joins the mesh, sends no mailbox request, opens no network
-connection and writes no file: Spooler does not see Flashforge Control and receives nothing from it.
+mesh.peer("spooler").cap("spool_source", 1). The page and agent share one local publication of saved printer
+names. No addresses, credentials, mailbox requests or legacy presence files are published.
 
 A spool belongs to a physical station slot only when its Spoolman location is exactly "<printer name> A<n>" (spaces
 and letter case normalized, n = 1 to 16, the printer's own slot number). Anything uncertain leaves the slot without a
@@ -37,10 +37,12 @@ import math
 import os
 import re
 import stat
+import threading
 import time
 import urllib.parse
 from collections import Counter
 
+from . import core
 from . import mesh as _mesh
 
 MESH_ID = "flashforgecontrol"
@@ -178,10 +180,49 @@ def material_key(material):
 
 
 class Reader:
-    """A handle on this process's plugin mesh that only reads. It never joins, so it publishes nothing."""
+    """Read stock independently. Share one name announcement while the page or agent is loaded."""
+
+    _lock = threading.Lock()
+    _publisher = None
+    _users = 0
 
     def __init__(self, version):
         self._mesh = _mesh.Mesh(MESH_ID, "Flashforge Control", version)
+        self._joined = self._closed = False
+
+    def publish(self, folder):
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                printers = [{"name": p["name"]} for p in core.load(folder)["printers"]]
+                if Reader._publisher is None:
+                    self._mesh.join(printers=printers)
+                    try:
+                        self._mesh.start()
+                    except RuntimeError:
+                        self._mesh.leave()
+                        raise
+                    Reader._publisher = self._mesh
+                else:
+                    Reader._publisher.update(printers=printers)
+                if not self._joined:
+                    Reader._users += 1
+                    self._joined = True
+            except Exception:  # noqa: BLE001 - optional mesh must not break settings or telemetry
+                return
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            if not self._joined:
+                return
+            self._joined = False
+            Reader._users -= 1
+            if not Reader._users:
+                handle, Reader._publisher = Reader._publisher, None
+                if handle is not None:
+                    handle.leave()
 
     def snapshot(self):
         """{"state": "running", "cap", "session", "started", "others"} while Spooler runs here with the capability;
