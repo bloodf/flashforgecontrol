@@ -57,8 +57,8 @@ p {
 .connection,
 .temperature small,
 .hint {
-  color: #756e69;
-  font-size: 0.84rem;
+  color: #655e59;
+  font-size: max(13px, 0.9rem);
 }
 .dark .brand p,
 .dark .connection,
@@ -83,7 +83,7 @@ p {
   flex-wrap: wrap;
 }
 .preferences label {
-  font-size: 0.72rem;
+  font-size: max(12px, 0.8rem);
 }
 .preferences select {
   padding: 6px 8px;
@@ -101,11 +101,11 @@ p {
   border-color: #393532;
 }
 .eyebrow {
-  font-size: 0.68rem;
+  font-size: max(12px, 0.8rem);
   font-weight: 750;
   letter-spacing: 0.11em;
   text-transform: uppercase;
-  color: #bb562c;
+  color: #a34821;
   margin-bottom: 8px;
 }
 .dark .eyebrow {
@@ -126,7 +126,10 @@ p {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 0.8rem;
+  flex-wrap: wrap;
+}
+.names {
+  margin-bottom: 12px;
 }
 .connection i {
   width: 8px;
@@ -187,7 +190,7 @@ p {
 .metrics span,
 .slot-title {
   font-size: 0.76rem;
-  color: #756e69;
+  color: #655e59;
 }
 .dark .metrics span,
 .dark .slot-title {
@@ -227,7 +230,7 @@ p {
 }
 .slots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
   gap: 10px;
   padding: 0;
   margin: 16px 0 0;
@@ -267,7 +270,7 @@ p {
   overflow-wrap: anywhere;
 }
 .slots .spool span {
-  color: #756e69;
+  color: #655e59;
 }
 .dark .slots .spool span {
   color: #aaa29d;
@@ -435,6 +438,16 @@ dialog .actions {
   main {
     padding: 18px 14px 35px;
   }
+  main, dialog {
+    overflow-wrap: anywhere;
+  }
+  .heading, .brand, .progress {
+    flex-wrap: wrap;
+  }
+  .preferences label, .printer-select, .toolbar-actions, button, progress {
+    min-width: 0;
+    max-width: 100%;
+  }
   .topbar {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -460,7 +473,7 @@ dialog .actions {
   }
   .printer-select {
     flex: 1;
-    min-width: 140px;
+    min-width: min(140px, 100%);
   }
   .panel {
     padding: 18px;

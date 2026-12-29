@@ -6,12 +6,14 @@ Monitor a Flashforge print over your local network from a page in OrcaSlicer. Se
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flashforgecontrol-hero-dark-en.png">
-  <img src="assets/readme/flashforgecontrol-hero-light-en.png" alt="Flashforge AD5X and the Flashforge Control dashboard with simulated data" width="100%">
+  <img src="assets/readme/flashforgecontrol-hero-light-en.png" alt="Flashforge AD5X and the Flashforge Control dashboard with sample data" width="100%">
 </picture>
 
 [Gallery](assets/orca-cloud) · [Editable Blender scene](assets/source/ad5x.blend)
 
-**Experimental preview 0.1.0.** The tests use simulated printers and the screenshots show sample data. Installation in OrcaSlicer and operation on real hardware remain unverified. Keep controls disabled until you can check the printer in person.
+Automated tests cover monitoring, command confirmations and Spooler integration. [Share your experience](https://github.com/bloodf/flashforgecontrol/issues) with your printer model and firmware version. Omit addresses, credentials and personal files. Check the printer in person before enabling controls.
+
+[Install Flashforge Control on Orca Cloud](https://cloud.orcaslicer.com/p/56f58e9e5a45). In OrcaSlicer 2.5.4 or later, open **Plugins**, refresh the list and enable **Flashforge Control**.
 
 ## Build and test
 
@@ -30,7 +32,7 @@ Set `SPOOLER_SRC` to a checkout or archive of [Spooler v0.48.5](https://github.c
 
 In the OrcaSlicer plugin manager, choose **Install local plugin** and select `dist/flashforgecontrol_any.whl`. Enable the plugin. Open **Flashforge Control**. The checksum is in `dist/SHA256SUMS`. The wheel includes the offline Vue page and third-party licenses. The plugin uses the Python standard library and the OrcaSlicer API at runtime.
 
-Tests use simulated printers and a local stand-in for the OrcaSlicer bridge. See the [validation checklist](docs/release.md).
+Automated tests exercise the printer protocols and OrcaSlicer bridge with simulated responses. See the [setup checklist](docs/release.md).
 
 ## Setup
 
@@ -56,17 +58,17 @@ Credentials are stored in the plugin's private storage file with owner-only file
 
 ## Camera
 
-Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. Enable **Refresh snapshots while visible** for a new frame after each successful dashboard refresh. Hiding the page or changing the job turns it off. The camera client rejects redirects, ignores proxies and printer-supplied URLs and sends no credentials. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
+Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. Enable **Refresh snapshots while visible** for a new frame after each successful dashboard refresh. Hiding the page or detecting a job change turns it off. The camera client rejects redirects, ignores proxies and printer-supplied URLs and sends no credentials. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
 
-On stock firmware, choose **Faster preview (every 5 seconds)** to shorten the 15-second interval. Open **Enlarge camera preview** and press Escape to return. The page checks the printer again after each image. A manual preview keeps its timestamp across status updates and expires after 30 seconds. A change of job, a failed read or hiding the panel stops automatic updates. While printing or paused, the check needs the file name and elapsed time.
+On stock firmware, choose **Faster preview (every 5 seconds)** to shorten the 15-second interval. Open **Enlarge camera preview** and press Escape to return. The page checks the printer again after each image. A manual preview keeps its timestamp across status updates and expires after 30 seconds. A failed read stops automatic updates. The panel stops if the reported job ID changes or disappears. Without an ID, it stops if elapsed time allows a restart. Firmware that reuses IDs can hide a restart. While printing or paused, the check needs the file name and elapsed time.
 
 ## Printer commands
 
-Pause, resume and cancel are disabled by default for each printer. Turn on **Enable commands for this printer** under **Printer controls** only when ready to test. Each action fetches the current print and asks for confirmation showing printer, job file and state. Confirmation expires after 30 seconds, can be used once, and is rejected if the printer, job, state or model changes, or if elapsed time or progress decreases. Both telemetry fields must be present on both fresh reads. Commands are never retried automatically. If a request times out, refresh and inspect the printer before acting again.
+Pause, resume and cancel are disabled by default for each printer. Turn on **Enable commands for this printer** under **Printer controls** when you can verify the printer in person. Each action fetches the current print and asks for confirmation showing printer, job file and state. Confirmation expires after 30 seconds, can be used once, and is rejected if the printer, job, state or model changes, or if elapsed time or progress decreases. Both telemetry fields must be present on both fresh reads. Commands are never retried automatically. If a request times out, refresh and inspect the printer before acting again.
 
 On supported stock printers reporting the chamber light, use **Turn on chamber light** or **Turn off chamber light**. Confirm the printer and light state within 30 seconds. The plugin checks the state again before sending, sends once and reads it back. If the state does not match, check the printer before trying again.
 
-The protocol uses an empty job ID. The printer does not offer an atomic compare-and-command operation, so a print could change between the final status read and the command arriving. A same-file restart that has already reached the earlier counters, or stale telemetry returned by the printer itself, cannot be identified reliably because the API provides no verified job identity or sample timestamp. Check the physical printer before using controls. Commands have not been tested on physical hardware in this project.
+When firmware reports a stable execution ID, it must match on both reads. Otherwise the plugin checks whether a new run of the same file could fit in the time since preparation began. If it could, prepare again. The command itself uses an empty job ID. Firmware may return stale data, and a print can change after the final read. Check the physical printer before confirming.
 
 ## Device tab
 
@@ -85,7 +87,7 @@ The agent reports slots from the AD5X IFS or the Creator 5 series material stati
 
 ## Spool details with Spooler
 
-With [Spooler](https://github.com/bloodf/spooler) loaded in the same OrcaSlicer, the Materials card shows the spool number, name and grams left beside each slot whose spool has the Spoolman location `<printer name> A<n>` (n = 1–16, the printer's own slot number). **Use a printer name that no other printer uses in Spoolman.** Flashforge Control only reads Spooler's stock. It never writes to Spoolman, links spools or books usage. When the station is busy, the stock is older than 2 minutes, data conflicts or anything is uncertain, the slot shows no spool and the Device tab keeps the generic profile. The printer reports no spool ID, so two spools of the same material and a similar color swapped between slots look unchanged: check them at the printer after moving spools. Without Spooler, everything else works as before. Tested with simulated printers and Spooler v0.48.4 and v0.48.5, not on physical printers. See [how it works and its limits](docs/spooler.md).
+With [Spooler](https://github.com/bloodf/spooler) loaded in the same OrcaSlicer, the Materials card shows the spool number, name and grams left beside each slot whose spool has the Spoolman location `<printer name> A<n>` (n = 1–16, the printer's own slot number). **Give each physical printer a unique name across all OrcaSlicer windows, plugins and Spoolman. The local mesh cannot detect duplicates in other processes.** Flashforge Control only reads Spooler's stock. It never writes to Spoolman, links spools or books usage. When the station is busy, the stock is older than 2 minutes, data conflicts or anything is uncertain, the slot shows no spool and the Device tab keeps the generic profile. The printer reports no spool ID, so two spools of the same material and a similar color swapped between slots look unchanged: check them at the printer after moving spools. Without Spooler, everything else works as before. Without a UI queue, Device uses generic profiles. See [how it works and its limits](docs/spooler.md).
 
 ## Protocol and credits
 
@@ -108,9 +110,9 @@ With [Spooler](https://github.com/bloodf/spooler) loaded in the same OrcaSlicer,
 | <img src="https://raw.githubusercontent.com/bloodf/kobracontrol/main/assets/orca-cloud/kobracontrol-tile.png" alt="Kobra Control icon" width="40"> | 🟣 [Kobra Control](https://github.com/bloodf/kobracontrol) | Run your Anycubic printer from OrcaSlicer, over your LAN or Anycubic Cloud. | [Install](https://cloud.orcaslicer.com/p/59c786285255) |
 | <img src="https://raw.githubusercontent.com/bloodf/u1control/main/assets/orca-cloud/u1control-tile.png" alt="U1 Control icon" width="40"> | 🔵 [U1 Control](https://github.com/bloodf/u1control) | Run the Snapmaker U1 from OrcaSlicer: toolheads, camera, files. | [Install](https://cloud.orcaslicer.com/p/55b8c347d443) |
 | <img src="assets/orca-cloud/flashforgecontrol-tile.png" alt="Flashforge Control icon" width="40"> | 🟠 **Flashforge Control** · you are here | Monitor Flashforge prints, temperatures and filament slots over LAN. | |
-| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Creality Control icon" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Follow Creality prints and check CFS slots on supported firmware. | [Source](https://github.com/bloodf/crealitycontrol/tree/main) |
+| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Creality Control icon" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Follow Creality prints and check CFS slots on supported firmware. | [Install](https://cloud.orcaslicer.com/p/5074c5e93708) |
 
-Each plugin works independently. Flashforge Control and Creality Control are experimental previews.
+Each plugin works independently.
 
 ## License and attribution
 

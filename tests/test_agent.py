@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import queue
+import subprocess
 import sys
 import tempfile
 import threading
@@ -72,11 +73,41 @@ class AgentTests(unittest.TestCase):
             }
         )
 
+    def test_agent_alone_republishes_external_rename_and_removal(self):
+        self.addCleanup(self.agent.on_unload)
+        reader = self.module.spools.Reader
+        registry = self.module.spools._mesh._registry()
+        publisher = reader._publisher
+        writer = """
+import core, sys
+folder, name = sys.argv[1:]
+config = core.load(folder)
+if name:
+    config["printers"][0]["name"] = name
+else:
+    config.update(printers=[], active="")
+core.save(folder, config)
+"""
+        for name, expected in [("Renamed", ["Renamed", "Desk"]), ("", [])]:
+            old = self.module.core.load(self.folder)
+            subprocess.run([sys.executable, "-B", "-c", writer, str(self.folder), name],
+                           cwd=PACKAGE, check=True, timeout=5)
+            self.assertEqual([d["name"] for d in self.agent._devices().values()], expected)
+            self.assertEqual(registry.entries["flashforgecontrol"]["printers"], [{"name": n} for n in expected])
+            self.agent._stock.publish(self.folder, old["revision"])
+            self.assertIs(reader._publisher, publisher)
+            self.assertEqual(reader._users, 1)
+            publisher.beat()
+            self.assertEqual(registry.entries["flashforgecontrol"]["printers"], [{"name": n} for n in expected])
+
     def test_device_nozzle_never_guesses_from_station_or_first_tool(self):
         device = {"host": "10.1.2.4"}
         def payload(view):
             return json.loads(self.module._status(device, view))["print"]
 
+        single = self.module.core.report({"nozzleCnt": 1, "nozzleTemps": [], "rightTemp": 212, "platTemp": 99999})
+        self.assertEqual(payload(single)["nozzle_temper"], 212)
+        self.assertNotIn("bed_temper", payload(single))
         native = self.module.core.report({
             "model": "Creator 5", "nozzleCnt": 4, "nozzleTemps": [190, 210],
             "nozzleTargetTemps": [195, 220], "matlStationInfo": {"currentSlot": 1},
@@ -638,7 +669,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(set(reads), {threading.main_thread()})
 
     def test_host_filament_collection_is_checked_per_slot_at_delivery(self):
-        presets, active, reads, view = self.spooler_host()
+        _, _, reads, view = self.spooler_host()
         scheduled = queue.Queue()
         self.agent.set_queue_on_main_fn(self.callbacks_only(scheduled))
         seen = []
@@ -875,13 +906,13 @@ class AgentTests(unittest.TestCase):
             lambda dev_id, raw: slot2.put(json.loads(raw)["print"]["ams"]["ams"][0]["tray"][1]["tray_info_idx"]))
         with patch.object(self.module, "_probe", return_value=view):
             self.assertEqual(self.connect(), 0)
-            self.assertEqual(slot2.get(timeout=5), "SPL0000000004")
+            self.assertEqual(slot2.get(timeout=5), "OFDSrzZ8")
             active[0] = presets["Flashforge AD5X 0.6 Nozzle"]
             self.agent._wake.set()
-            self.assertEqual(slot2.get(timeout=5), "SPL0000000004")   # as before: until a pushall or connection
+            self.assertEqual(slot2.get(timeout=5), "OFDSrzZ8")
+            self.filaments.clear()
             self.agent.send_message_to_printer(FIRST, '{"pushing":{"command":"pushall"}}', 0, 0)
-            while (latest := slot2.get(timeout=5)) != "SPL0000000006":
-                self.assertEqual(latest, "SPL0000000004")
+            self.assertEqual(slot2.get(timeout=5), "OFDSrzZ8")
         self.assertEqual({t is threading.main_thread() for t in reads}, {True})
 
     def save_devices(self, credential="private-code"):
@@ -903,7 +934,7 @@ class AgentTests(unittest.TestCase):
                 "code": "private-code",
             },
         ]
-        core.save(self.folder, {"printers": records, "active": FIRST})
+        core.save(self.folder, {**core.load(self.folder), "printers": records, "active": FIRST})
 
     def test_probe_is_read_only_and_send_is_unavailable(self):
         response = {

@@ -3,17 +3,17 @@
 Draft for the Flashforge Control listing. The pictures are hosted on the repository's default branch. See [the asset list](release.md) before publishing.
 
 ```markdown
-**Experimental preview 0.1.0.** Tests use simulated printers. Installation in OrcaSlicer and operation on real hardware remain unverified.
-
 Monitor a Flashforge print over your local network from a page in OrcaSlicer. See the current layer, time left, temperatures and loaded materials without leaving the slicer.
+
+Automated tests cover monitoring, command confirmations and Spooler integration. [Share your experience](https://github.com/bloodf/flashforgecontrol/issues) with your printer model and firmware version. Omit addresses, credentials and personal files. Check the printer in person before enabling controls.
 
 [Source and setup guide](https://github.com/bloodf/flashforgecontrol)
 
-The images show simulated data and an illustration of the Flashforge AD5X. Use a trusted local network because the connections are unencrypted.
+The images show sample data and an illustration of the Flashforge AD5X. Use a trusted local network because the connections are unencrypted.
 
 ## Connect a printer
 
-Enable LAN-only mode. Under **Add printer**, enter a name, the private IPv4 address, serial number and check code. Allow the local connection in OrcaSlicer. The printer must expose the HTTP API on port 8898. Firmware for the Adventurer 5M, 5M Pro, AD5X, Creator 5 and Creator 5 Pro varies.
+Enable LAN-only mode. Under **Add printer**, enter a name unique to this physical printer across all windows and plugins, the private IPv4 address, serial number and check code. Allow the local connection in OrcaSlicer. The printer must expose the HTTP API on port 8898. Firmware for the Adventurer 5M, 5M Pro, AD5X, Creator 5 and Creator 5 Pro varies.
 
 ![Adding a local printer](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-01-lan-en.png)
 
@@ -25,7 +25,7 @@ Check the layer, elapsed time, time left and up to 30 minutes of temperature rea
 
 ![Current print and progress](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-02-status-en.png)
 
-Enlarge the preview or opt into a five-second refresh. The preview stops when the page is hidden or the job changes.
+Enlarge the preview or opt into a five-second refresh. The preview stops when the page is hidden or the panel detects a job change. It checks the job ID when available. Without one, it stops if elapsed time allows a restart. Reused IDs can hide a restart.
 
 ## Check the filament
 
@@ -43,5 +43,5 @@ Controls start disabled. On supported stock printers, confirm a light change and
 
 [Organizer](https://cloud.orcaslicer.com/p/5bf381fd42d4) · [Embedder](https://cloud.orcaslicer.com/p/58222d4f9e52) · [Print Calculator](https://cloud.orcaslicer.com/p/521c07cf6de2) · [Spooler](https://cloud.orcaslicer.com/p/50c35dcbd6f3) · [Kobra Control](https://cloud.orcaslicer.com/p/59c786285255) · [U1 Control](https://cloud.orcaslicer.com/p/55b8c347d443)
 
-Source · [Creality Control](https://github.com/bloodf/crealitycontrol)
+[Creality Control](https://cloud.orcaslicer.com/p/5074c5e93708)
 ```

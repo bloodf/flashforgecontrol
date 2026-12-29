@@ -6,6 +6,16 @@ For installations exposing Moonraker, see [Moonraker and Z-Mod monitoring](moonr
 
 ## Read-only data
 
+A page request has a 10-second network budget, including both Moonraker queries or the final status read and command. A camera frame has at most five seconds. After 30 seconds or when the page is hidden, the dashboard drops live indicators, readings and command availability. A failed file list does not stop status polling.
+
+The plugin serializes settings changes across processes. If another window changed the revision, review the new settings and repeat the edit. If settings cannot be read, preserve `printers.json`, check access and restore a valid backup before retrying.
+
+## Print confirmation
+
+The plugin checks the saved printer and command permission before preparation and again at dispatch. It compares the model, product ID, state, file and nondecreasing counters. A nonempty, nonzero `jobID` in telemetry is treated as an execution ID and must match on both reads. Without it, the second duration must exceed the monotonic interval since preparation began by more than one second. It cannot advance faster than that interval plus one second. This allows one tick of rounding and a stopped counter during pause. It assumes the firmware counts elapsed seconds from the start of each run. Check the target in person because firmware can return stale data and the command cannot atomically check the job.
+
+## Status fields
+
 `/detail` provides status and telemetry. The reported remaining and elapsed times (`estimatedTime` and `printDuration`) are seconds. `remainingDiskSpace` is exposed as a number without a unit because the referenced specifications do not establish one. Telemetry may be absent or invalid. A third-party Creator 5 integration reports that idle or non-job fields may contain stale or garbage values; treat them as printer-reported information, not proof of an active job.
 
 `/gcodeList` returns stored file names. Creator 5 documentation shows names; AD5X documentation also describes optional detail records containing print time in seconds, filament weight in grams, tool count and material-station use. The implementation accepts a name list, a detail list, or both. It rejects inconsistent names or metadata, duplicate or unsafe names, more than 512 entries, and responses larger than 1 MiB. Optional metadata may be unavailable. Bounds on metadata are defensive validation limits, not printer specifications.
@@ -22,7 +32,7 @@ The 5M and Creator 5 specifications describe `lightControl_cmd`. The [AD5X LAN b
 
 No upload transport is provided by this implementation. Public integrations describe HTTP multipart upload, but overwrite and atomic collision behavior are not established. One third-party implementation restricts its upload to Adventurer 5M non-Pro; another reports Creator 5 extracts 3MF files on the printer and may retain material mappings. Orca-Flashforge also contains a separate TCP console upload path. These reports do not establish safe or compatible upload behavior across models.
 
-The implementation has been checked with simulated responses. No physical printer, LAN discovery, firmware behavior, or Orca runtime integration was verified by those tests.
+Automated tests check protocol responses. Enter the printer address manually and check the fields your firmware reports.
 
 ## Pinned public references
 
@@ -41,6 +51,8 @@ The agent withholds station data when a load slot or operation step is active. T
 
 ## Material and temperature telemetry
 
+The page and Device accept current and target readings from 0 to 500 °C for tools, 0 to 200 °C for the bed and 0 to 150 °C for the chamber, inclusive. These are plausibility filters for telemetry. Firmware controls thermal safety. With `nozzleCnt=1`, a missing or invalid first array value falls back independently to `rightTemp` or `rightTargetTemp`. Multiple tools never imply an active nozzle.
+
 The AD5X and Creator 5 references describe `matlStationInfo.slotInfos` with 1-based slot IDs; Creator 5 documents `currentSlot` 0 as none. A slot explicitly reported empty is displayed without material, color or an active indication, even if the other fields contain stale values. Conflicting duplicate IDs are omitted. The Creator 5 Pro samples in the sibling Spooler fixture include four independently identified slots and semicolon-separated legacy filament strings. Neither the API descriptions nor that observation establish a reliable legacy-string-to-slot mapping when station records are missing, so multi-tool material fallback is omitted rather than guessed.
 
-Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. The Device adapter does not present T0 as the active nozzle when the selected tool is unknown. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. The sibling Spooler fixture is a local example, not independent hardware validation by this plugin. These safeguards are tested with simulated input and do not establish behavior on every firmware.
+Creator 5 documents `nozzleTemps` and `nozzleTargetTemps` as T0–T3 and identifies the scalar right/left temperatures as legacy. Each available indexed current or target is shown under its tool index. The Device adapter does not present T0 as the active nozzle when the selected tool is unknown. If indexed readings are missing for a reported multi-nozzle printer, the legacy scalar readings are not assigned to tools. Automated tests exercise these safeguards with simulated input.

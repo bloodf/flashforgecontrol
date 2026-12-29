@@ -2,10 +2,14 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -187,16 +191,80 @@ class Tests(unittest.TestCase):
         ):
             with self.subTest(host=host), self.assertRaises(ValueError):
                 core.address(host)
-        self.assertIsNone(
-            core.NoRedirect().redirect_request(
-                None, None, 302, "", {}, "http://example.com"
-            )
-        )
+        with patch.object(core.http.client, "HTTPConnection") as connection:
+            response = connection.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 302
+            response.headers = {"Location": "http://example.com"}
+            with self.assertRaises(ConnectionError):
+                core.detail({"host": "10.0.0.5", "serial": "x", "code": "y"})
+            connection.return_value.request.assert_called_once()
         with self.assertRaises(ValueError):
             core.detail(
                 {"host": "10.0.0.5", "serial": "x", "code": "y"},
                 Fake(b" " * (core.MAX_RESPONSE + 1)),
             )
+
+    def test_two_processes_cannot_commit_the_same_revision(self):
+        child = """
+import core, sys, time
+folder = sys.argv[1]
+data = core.load(folder)
+try:
+    core.save(folder, data, deadline=time.monotonic() + .15)
+except core.StorageError:
+    print("locked", flush=True)
+else:
+    sys.exit("concurrent write was not blocked")
+input()
+try:
+    core.save(folder, data)
+except core.Conflict:
+    print("conflict")
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            data = core.load(folder)
+            with subprocess.Popen(
+                [sys.executable, "-B", "-c", child, folder],
+                cwd=ROOT / "src/flashforgecontrol", stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True,
+            ) as process:
+                with core.locked(folder, None, time.monotonic() + 1):
+                    self.assertEqual(process.stdout.readline().strip(), "locked")
+                core.save(folder, data)
+                output = process.communicate("\n", timeout=12)[0].strip()
+                self.assertEqual(process.returncode, 0)
+                self.assertEqual(output, "conflict")
+                self.assertEqual(core.load(folder), data)
+
+    def test_short_paused_and_repeated_jobs(self):
+        job = {"model": "AD5X", "status": "printing", "printFileName": "x", "printDuration": 2, "printProgress": .01}
+        def identity(**fields):
+            return core.job_identity({**job, **fields}, "cancel")
+
+        self.assertFalse(core.same_job(identity(), identity(printDuration=4, printProgress=.02), 4))
+        self.assertFalse(core.same_job(identity(), identity(), 1))
+        paused = identity(status="paused", printDuration=20)
+        self.assertTrue(core.same_job(paused, paused, 5))
+        self.assertFalse(core.same_job(paused, paused, 19))
+        self.assertTrue(core.same_job(identity(jobID=7), identity(jobID=7), 5))
+        for changed in (8, None, 0, ""):
+            self.assertFalse(core.same_job(identity(jobID=7), identity(jobID=changed), .1))
+        with self.assertRaises(ValueError):
+            identity(jobID=True)
+
+    def test_temperature_limits_and_sparse_arrays(self):
+        def temps(**data):
+            return core.report(data)["temperatures"]
+
+        self.assertEqual(temps(rightTemp=99999, platTemp=201, chamberTemp=151, platTargetTemp=True), [])
+        for array in ([], [99999], [None], [None, None]):
+            self.assertEqual(temps(nozzleCnt=1, nozzleTemps=array, rightTemp=212, nozzleTargetTemps=[225]),
+                             [{"label": "Nozzle", "current": 212, "target": 225}])
+        self.assertEqual(temps(nozzleCnt=1, nozzleTemps=[210], rightTemp=212, rightTargetTemp=240),
+                         [{"label": "Nozzle", "current": 210, "target": 240}])
+        self.assertEqual(temps(nozzleCnt=2, nozzleTemps=[], rightTemp=212), [])
+        self.assertEqual(temps(nozzleCnt=2, nozzleTemps=[None, 205], nozzleTargetTemps=[210], rightTemp=212),
+                         [{"label": "Tool 0", "current": None, "target": 210},
+                          {"label": "Tool 1", "current": 205, "target": None}])
 
     def test_persistence_private_and_report(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -367,8 +435,8 @@ class Tests(unittest.TestCase):
             },
             "pause",
         )
-        self.assertTrue(core.same_job(first, after))
-        self.assertFalse(core.same_job(first, after[:4] + (1, 0.01)))
+        self.assertTrue(core.same_job(first, after, 1))
+        self.assertFalse(core.same_job(first, after[:4] + (1, 0.01, None), 1))
         with self.assertRaises(ValueError):
             core.job_identity(
                 {"model": "AD5X", "status": "printing", "printFileName": "x"}, "pause"

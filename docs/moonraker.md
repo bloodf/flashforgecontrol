@@ -10,4 +10,4 @@ The panel uses Klipper's [toolhead.extruder](https://www.klipper3d.org/Status_Re
 
 An advertised AFC lane needs both preparation and load sensors plus valid material data to count as loaded. If the lane is missing from the query, it does not count as ready. Review all positions before synchronizing in OrcaSlicer.
 
-This integration has been tested with simulated responses; operation with a physical Moonraker/Z-Mod printer and OrcaSlicer host has not been verified. See the [Moonraker printer object API](https://moonraker.readthedocs.io/en/latest/external_api/printer/) for the protocol.
+Automated tests cover simulated Moonraker and Z-Mod responses. Please include your firmware version in feedback. See the [Moonraker printer object API](https://moonraker.readthedocs.io/en/latest/external_api/printer/) for the protocol.

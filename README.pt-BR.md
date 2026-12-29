@@ -6,12 +6,14 @@ Acompanhe sua Flashforge pela rede local em uma aba do OrcaSlicer. Confira camad
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flashforgecontrol-hero-dark-pt-BR.png">
-  <img src="assets/readme/flashforgecontrol-hero-light-pt-BR.png" alt="Flashforge AD5X e painel do Flashforge Control com dados simulados" width="100%">
+  <img src="assets/readme/flashforgecontrol-hero-light-pt-BR.png" alt="Flashforge AD5X e painel do Flashforge Control com dados de exemplo" width="100%">
 </picture>
 
 [Galeria](assets/orca-cloud) · [Cena editável do Blender](assets/source/ad5x.blend)
 
-**Prévia experimental 0.1.0.** Os testes usam impressoras simuladas e as imagens mostram dados de exemplo. A instalação no OrcaSlicer e o uso em equipamento real ainda não foram validados. Mantenha os controles desativados até poder conferir a impressora pessoalmente.
+Os testes automatizados cobrem o monitoramento, a confirmação de comandos e a integração com o Spooler. [Conte como foi o uso](https://github.com/bloodf/flashforgecontrol/issues) e informe o modelo e a versão do firmware. Omita endereços, credenciais e arquivos pessoais. Confira a impressora pessoalmente antes de ativar os comandos.
+
+[Instale o Flashforge Control pelo Orca Cloud](https://cloud.orcaslicer.com/p/56f58e9e5a45). No OrcaSlicer 2.5.4 ou posterior, abra **Plugins**, atualize a lista e ative o **Flashforge Control**.
 
 ## Como gerar e testar o plugin
 
@@ -30,7 +32,7 @@ Para executar o mesmo teste conjunto da CI, aponte `SPOOLER_SRC` para uma cópia
 
 No gerenciador de plugins do OrcaSlicer, escolha **Instalar plugin local** e selecione `dist/flashforgecontrol_any.whl`. Ative o plugin e abra **Flashforge Control**. A soma de verificação fica em `dist/SHA256SUMS`. O pacote inclui a interface Vue e as licenças de terceiros. A execução usa a biblioteca padrão do Python e a API do OrcaSlicer.
 
-Os testes usam impressoras simuladas e um substituto local da interface do OrcaSlicer. Consulte o [roteiro de validação](docs/release.md).
+Os testes automatizados exercitam os protocolos e a interface do OrcaSlicer com respostas simuladas. Consulte o [roteiro de configuração](docs/release.md).
 
 ## Conexão
 
@@ -69,13 +71,13 @@ O agente informa os slots do IFS da AD5X ou da estação de materiais da série 
 
 ## Bobinas com o Spooler
 
-Com o [Spooler](https://github.com/bloodf/spooler) carregado no mesmo OrcaSlicer, o cartão Materiais mostra o número da bobina, o nome e os gramas restantes ao lado de cada posição cuja bobina tem a localização `<nome da impressora> A<n>` no Spoolman (n = 1–16, o número da própria posição na impressora). **Use um nome de impressora que nenhuma outra impressora use no Spoolman.** O Flashforge Control apenas lê o estoque do Spooler. Ele nunca escreve no Spoolman, nunca vincula bobinas e nunca registra consumo. Quando a estação está ocupada, o estoque tem mais de 2 minutos, há dados conflitantes ou qualquer incerteza, a posição fica sem bobina e a aba Dispositivo mantém o perfil genérico. A impressora não informa a identificação da bobina, então duas bobinas do mesmo material e de cor parecida trocadas de posição parecem iguais: confira-as na impressora depois de mover bobinas. Sem o Spooler, todo o resto funciona como antes. Testado com impressoras simuladas e o Spooler v0.48.4 e v0.48.5, não em impressoras físicas. Veja [como funciona e seus limites](docs/spooler.md) (em inglês, com os textos em português).
+Com o [Spooler](https://github.com/bloodf/spooler) carregado no mesmo OrcaSlicer, o cartão Materiais mostra o número da bobina, o nome e os gramas restantes ao lado de cada posição cuja bobina tem a localização `<nome da impressora> A<n>` no Spoolman (n = 1–16, o número da própria posição na impressora). **Use um nome único por impressora física em todas as janelas do OrcaSlicer, plugins e no Spoolman. A malha local não detecta duplicatas em outros processos.** O Flashforge Control apenas lê o estoque do Spooler. Ele nunca escreve no Spoolman, nunca vincula bobinas e nunca registra consumo. Quando a estação está ocupada, o estoque tem mais de 2 minutos, há dados conflitantes ou qualquer incerteza, a posição fica sem bobina e a aba Dispositivo mantém o perfil genérico. A impressora não informa a identificação da bobina, então duas bobinas do mesmo material e de cor parecida trocadas de posição parecem iguais: confira-as na impressora depois de mover bobinas. Sem o Spooler, todo o resto funciona como antes. Sem a fila da interface, a aba Dispositivo usa perfis genéricos. Veja [como funciona e seus limites](docs/spooler.md) (em inglês, com os textos em português).
 
 ## Câmera
 
-**Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. Ocultar a página ou trocar de trabalho desativa essa opção.
+**Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. O painel desativa essa opção ao ficar oculto ou detectar uma troca de trabalho.
 
-Com o firmware original, marque **Prévia mais frequente (a cada 5 segundos)** para reduzir o intervalo de 15 segundos. Selecione **Ampliar prévia da câmera** e pressione Escape para voltar. O painel consulta a impressora depois de cada imagem. A prévia manual mostra a hora da leitura e expira após 30 segundos. Durante a impressão ou pausa, a verificação exige o nome do arquivo e o tempo decorrido. Se a leitura falhar, a atualização automática para.
+Com o firmware original, marque **Prévia mais frequente (a cada 5 segundos)** para reduzir o intervalo de 15 segundos. Selecione **Ampliar prévia da câmera** e pressione Escape para voltar. O painel consulta a impressora depois de cada imagem. A prévia manual mostra a hora da leitura e expira após 30 segundos. Durante a impressão ou pausa, a verificação exige o nome do arquivo e o tempo decorrido. A atualização automática para se a leitura falhar ou se o ID do trabalho mudar ou desaparecer. Sem ID, o painel para se o tempo decorrido permitir um reinício. Se o firmware reutilizar IDs, um reinício pode passar despercebido.
 
 ## Comandos e segurança
 
@@ -83,7 +85,7 @@ Pausa, retomada e cancelamento começam desativados. Em **Controles da impressor
 
 Quando a impressora informar o estado da iluminação, use **Ligar luz da câmara** ou **Desligar luz da câmara**. Confirme a impressora e o estado da luz em até 30 segundos. O plugin verifica o estado antes de enviar o comando e confere o resultado depois. Se o estado não mudar, verifique a impressora antes de tentar de novo.
 
-A API usa `jobID` vazio. Um trabalho pode mudar depois da última consulta. Dados antigos ou uma nova impressão do mesmo arquivo com contadores já iguais ou maiores podem passar despercebidos. Não há repetição automática. Se a resposta for incerta, confira a impressora antes de tentar novamente.
+Quando o firmware informa um identificador estável da execução, ele precisa coincidir nas duas leituras. Sem esse dado, o plugin exige nova preparação se outra impressão do mesmo arquivo couber no intervalo desde o início da preparação. O comando usa `jobID` vazio. O firmware pode devolver dados antigos e o trabalho pode mudar depois da última consulta. Não há repetição automática. Se a resposta for incerta, confira a impressora antes de tentar novamente.
 
 Use uma rede de confiança. O número de série e o código ficam no armazenamento privado do plugin, com acesso restrito ao usuário quando o sistema permite. A impressora recebe esses dados por HTTP sem criptografia. O plugin rejeita endereços públicos e redirecionamentos e ignora os proxies do sistema. Não pesquisa a rede nem envia credenciais para a câmera ou a nuvem.
 
@@ -100,9 +102,9 @@ Use uma rede de confiança. O número de série e o código ficam no armazenamen
 | <img src="https://raw.githubusercontent.com/bloodf/kobracontrol/main/assets/orca-cloud/kobracontrol-tile.png" alt="Ícone do Kobra Control" width="40"> | 🟣 [Kobra Control](https://github.com/bloodf/kobracontrol) | Controle sua impressora Anycubic pelo OrcaSlicer, na rede local ou pela Anycubic Cloud. | [Instalar](https://cloud.orcaslicer.com/p/59c786285255) |
 | <img src="https://raw.githubusercontent.com/bloodf/u1control/main/assets/orca-cloud/u1control-tile.png" alt="Ícone do U1 Control" width="40"> | 🔵 [U1 Control](https://github.com/bloodf/u1control) | Controle a Snapmaker U1 pelo OrcaSlicer: cabeças, câmera, arquivos. | [Instalar](https://cloud.orcaslicer.com/p/55b8c347d443) |
 | <img src="assets/orca-cloud/flashforgecontrol-tile.png" alt="Ícone do Flashforge Control" width="40"> | 🟠 **Flashforge Control** · você está aqui | Acompanhe impressões, temperaturas e filamentos de uma Flashforge pela rede local. | |
-| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Ícone do Creality Control" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Acompanhe impressões na Creality e confira o CFS em firmwares compatíveis. | [Código](https://github.com/bloodf/crealitycontrol/tree/main) |
+| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Ícone do Creality Control" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Acompanhe impressões na Creality e confira o CFS em firmwares compatíveis. | [Instalar](https://cloud.orcaslicer.com/p/5074c5e93708) |
 
-Cada plugin funciona sozinho. Flashforge Control e Creality Control são prévias experimentais.
+Cada plugin funciona sozinho.
 
 ## Créditos da integração com o Spooler
 
