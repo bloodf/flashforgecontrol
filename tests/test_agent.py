@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import queue
+import subprocess
 import sys
 import tempfile
 import threading
@@ -71,6 +72,33 @@ class AgentTests(unittest.TestCase):
                 "rightTemp": 195,
             }
         )
+
+    def test_agent_alone_republishes_external_rename_and_removal(self):
+        self.addCleanup(self.agent.on_unload)
+        reader = self.module.spools.Reader
+        registry = self.module.spools._mesh._registry()
+        publisher = reader._publisher
+        writer = """
+import core, sys
+folder, name = sys.argv[1:]
+config = core.load(folder)
+if name:
+    config["printers"][0]["name"] = name
+else:
+    config.update(printers=[], active="")
+core.save(folder, config)
+"""
+        for name, expected in [("Renamed", ["Renamed", "Desk"]), ("", [])]:
+            old = self.module.core.load(self.folder)
+            subprocess.run([sys.executable, "-B", "-c", writer, str(self.folder), name],
+                           cwd=PACKAGE, check=True, timeout=5)
+            self.assertEqual([d["name"] for d in self.agent._devices().values()], expected)
+            self.assertEqual(registry.entries["flashforgecontrol"]["printers"], [{"name": n} for n in expected])
+            self.agent._stock.publish(self.folder, old["revision"])
+            self.assertIs(reader._publisher, publisher)
+            self.assertEqual(reader._users, 1)
+            publisher.beat()
+            self.assertEqual(registry.entries["flashforgecontrol"]["printers"], [{"name": n} for n in expected])
 
     def test_device_nozzle_never_guesses_from_station_or_first_tool(self):
         device = {"host": "10.1.2.4"}

@@ -75,9 +75,9 @@ Com o [Spooler](https://github.com/bloodf/spooler) carregado no mesmo OrcaSlicer
 
 ## Câmera
 
-**Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. Ocultar a página ou trocar de trabalho desativa essa opção.
+**Obter imagem da câmera** solicita um único quadro JPEG em `http://<ip-privado>:8080/?action=stream`. A leitura termina no primeiro quadro, no limite de 1 MiB ou ao esgotar o prazo. O modelo e o firmware precisam oferecer o fluxo MJPEG local. Ative **Atualizar imagens com o painel visível** para obter uma imagem a cada atualização bem-sucedida. O painel desativa essa opção ao ficar oculto ou detectar uma troca de trabalho.
 
-Com o firmware original, marque **Prévia mais frequente (a cada 5 segundos)** para reduzir o intervalo de 15 segundos. Selecione **Ampliar prévia da câmera** e pressione Escape para voltar. O painel consulta a impressora depois de cada imagem. A prévia manual mostra a hora da leitura e expira após 30 segundos. Durante a impressão ou pausa, a verificação exige o nome do arquivo e o tempo decorrido. Se a leitura falhar, a atualização automática para.
+Com o firmware original, marque **Prévia mais frequente (a cada 5 segundos)** para reduzir o intervalo de 15 segundos. Selecione **Ampliar prévia da câmera** e pressione Escape para voltar. O painel consulta a impressora depois de cada imagem. A prévia manual mostra a hora da leitura e expira após 30 segundos. Durante a impressão ou pausa, a verificação exige o nome do arquivo e o tempo decorrido. A atualização automática para se a leitura falhar ou se o ID do trabalho mudar ou desaparecer. Sem ID, o painel para se o tempo decorrido permitir um reinício. Se o firmware reutilizar IDs, um reinício pode passar despercebido.
 
 ## Comandos e segurança
 

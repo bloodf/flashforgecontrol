@@ -343,9 +343,11 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             if folder is None:
                 return {}
             try:
-                return {
-                    device["id"]: device for device in core.load(folder)["printers"]
-                }
+                current = core.load(folder)
+                stock = self._stock
+                if stock is not None:
+                    stock.publish(folder, current.get("revision"))
+                return {device["id"]: device for device in current["printers"]}
             except _PROBE_ERRORS:
                 return {}
 

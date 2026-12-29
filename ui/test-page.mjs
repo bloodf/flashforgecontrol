@@ -47,6 +47,8 @@ await page.addInitScript(() => {
     dismissals = 0, cameraCount = 0, refreshCount = 0, elapsed = 180, cameraDenied = false, restartOnCamera = false;
   let clock = new Date(2026, 0, 1, 23, 59, 0).getTime();
   Date.now = () => clock;
+  performance.now = () => clock;
+  let run = "opaque-7", switchDuringCamera = false;
   const printers = [],
     messages = [];
   window.testBridge = {
@@ -59,6 +61,8 @@ await page.addInitScript(() => {
     age() { clock += 31000; fastPoll(); },
     idle() { idle = true; poll(); },
     denyCamera() { cameraDenied = true; },
+    changeRunDuringCamera() { switchDuringCamera = true; },
+    changeRun(value, seconds) { run = value; elapsed = seconds; },
     restartDuringCamera() { restartOnCamera = true; },
     restart() { elapsed = 1; },
     deny() {
@@ -114,7 +118,7 @@ await page.addInitScript(() => {
         {slot: 3, material: "PLA", color: "#FEFFFF"},
         {slot: 4, material: "PLA", color: ""},
       ]};
-      if (m.type === "camera") { cameraCount++; if (restartOnCamera) { restartOnCamera = false; elapsed = 0; } if (cameraDenied) { cameraDenied = false; error = "cameraError"; } else result = {jpeg: "ZmFrZQ=="}; }
+      if (m.type === "camera") { cameraCount++; if (switchDuringCamera) { switchDuringCamera = false; run = "opaque-9"; elapsed++; } if (restartOnCamera) { restartOnCamera = false; elapsed = 0; } if (cameraDenied) { cameraDenied = false; error = "cameraError"; } else result = {jpeg: "ZmFrZQ=="}; }
       if (m.type === "refresh") {
         refreshCount++;
         if (denied) {
@@ -128,7 +132,7 @@ await page.addInitScript(() => {
             file: idle ? "" : "part.gcode",
             layer: null,
             layers: 10,
-            remaining: 120, elapsed, nozzle_model: "Brass", disk_remaining: 42,
+            remaining: 120, run, elapsed, nozzle_model: "Brass", disk_remaining: 42,
             error: "0",
             station: window.unconfirmedStation ? "" : "Material station",
             slots: [
@@ -376,6 +380,25 @@ try {
   await page.locator("img.camera").waitFor({state: "detached"});
   assert.equal(await page.getByLabel("Atualizar imagens com o painel visível").isChecked(), false);
   await page.getByLabel("Atualizar imagens com o painel visível").check();
+  await page.locator("img.camera").waitFor();
+  const automatic = page.getByLabel("Atualizar imagens com o painel visível");
+  for (const [run, elapsed] of [["opaque-8", 2], [null, 3], [null, 4]]) {
+    const before = await page.evaluate(([id, seconds]) => {
+      const count = window.testBridge.messages.filter(m => m.type === "camera").length;
+      window.testBridge.changeRun(id, seconds);
+      window.testBridge.tick(15000);
+      return count;
+    }, [run, elapsed]);
+    await page.locator("img.camera").waitFor({state: "detached"});
+    assert.equal(await automatic.isChecked(), false);
+    assert.equal(await page.evaluate(() => window.testBridge.messages.filter(m => m.type === "camera").length), before);
+    await automatic.check();
+    await page.locator("img.camera").waitFor();
+  }
+  await page.evaluate(() => { window.testBridge.changeRun("opaque-8", 5); window.testBridge.tick(); });
+  await page.locator("img.camera").waitFor({state: "detached"});
+  await verifyStoppedCamera("changeRunDuringCamera");
+  await automatic.check();
   await page.locator("img.camera").waitFor();
   await page.getByText("Fechada", { exact: true }).waitFor();
   await page.getByText("112", { exact: true }).waitFor();

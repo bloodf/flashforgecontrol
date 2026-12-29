@@ -97,7 +97,7 @@ No other Spooler file is read. In particular, `spooler_settings.json`, `keep_slo
 
 ## What Flashforge Control does not do
 
-- The page and agent share one local mesh entry. It publishes saved printer names only, updates on changes and leaves when the last user unloads. It sends no mailbox requests and writes no presence files.
+- The page and agent share one local mesh entry. It publishes saved printer names only, updates when the page or agent reads changed settings and leaves when the last user unloads. It sends no mailbox requests and writes no presence files.
 - It does not write to Spoolman, Spooler's files, the project, presets, G-code or the printer.
 - It does not link spools automatically, book usage or change **Keep Slots Synced**.
 - It opens no extra network connection and asks for no extra permission. The stock comes from memory, and `profiles.json` comes from OrcaSlicer's data folder.

@@ -370,25 +370,28 @@ class FlashforgePage(orca.pages.PagesPluginCapabilityBase):
             ):
                 raise ValueError("Confirmation expired")
             action = receipt["action"]
-            detail = core.detail(printer, deadline=deadline)
-            if action in core.LIGHT_ACTIONS:
-                unchanged = core.light_identity(detail, action) == receipt["identity"]
-            else:
-                unchanged = core.same_job(
-                    receipt["identity"], core.job_identity(detail, action),
-                    time.monotonic() - receipt["started"],
-                )
-            with core.locked(self.folder, self.config, deadline):
-                if (
-                    cancel.is_set()
-                    or receipt["cancel"].is_set()
-                    or self.closed.is_set()
-                    or self.selected(message) != printer
-                    or receipt["expires"] <= time.monotonic()
-                    or not unchanged
-                ):
-                    raise ValueError("Printer state changed")
-                core.control(printer, action, deadline=min(deadline, receipt["expires"]))
+            deadline = min(deadline, receipt["expires"])
+            # Serialize final reads and sends, leaving settings revocable during network I/O.
+            with core.file_lock(self.folder, f"dispatch-{printer['id']}.lock", deadline):
+                detail = core.detail(printer, deadline=deadline)
+                if action in core.LIGHT_ACTIONS:
+                    unchanged = core.light_identity(detail, action) == receipt["identity"]
+                else:
+                    unchanged = core.same_job(
+                        receipt["identity"], core.job_identity(detail, action),
+                        time.monotonic() - receipt["started"],
+                    )
+                with core.locked(self.folder, self.config, deadline):
+                    if (
+                        cancel.is_set()
+                        or receipt["cancel"].is_set()
+                        or self.closed.is_set()
+                        or self.selected(message) != printer
+                        or receipt["expires"] <= time.monotonic()
+                        or not unchanged
+                    ):
+                        raise ValueError("Printer state changed")
+                    core.control(printer, action, deadline=deadline)
             return {"sent": True}
         config = json.loads(json.dumps(self.config))
         if kind == "save":

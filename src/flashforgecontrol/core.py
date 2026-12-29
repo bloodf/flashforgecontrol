@@ -1,5 +1,6 @@
 """Private Flashforge LAN transport and settings."""
 
+import hmac
 import http.client
 import ipaddress
 import json
@@ -308,13 +309,20 @@ def job_identity(detail, action):
         or not 0 <= progress <= 1
     ):
         raise ValueError("Invalid job telemetry")
+    return (state, file, model, pid, duration, progress, _job_id(detail))
+
+
+_RUN_KEY = os.urandom(32)
+
+
+def _job_id(detail):
     run = detail.get("jobID")
     if run is None or run in ("", "0") or (type(run) is int and run == 0):
         run = None
     elif not ((type(run) is int and run > 0) or
               (isinstance(run, str) and run.strip() == run and run.isprintable() and len(run) <= 128)):
         raise ValueError("Invalid job ID")
-    return (state, file, model, pid, duration, progress, run)
+    return run
 
 
 def same_job(before, after, interval):
@@ -556,7 +564,13 @@ def report(d):
 
     light = switch("lightStatus")
     station_name = _station_name(d, slots)
+    try:
+        run = _job_id(d)
+        run_key = None if run is None else hmac.digest(_RUN_KEY, json.dumps(run).encode(), "sha256").hex()
+    except ValueError:
+        run_key = ""  # Malformed ID: keep telemetry but disable snapshots.
     return {
+        "run": run_key,
         "model": text("model"),
         "light": light,
         "can_light": light is not None
@@ -665,12 +679,11 @@ class StorageError(Exception):
 
 
 @contextmanager
-def locked(folder, expected, deadline):
-    # Lock a stable sibling: replacing printers.json changes its inode.
+def file_lock(folder, name, deadline):
     try:
         if not folder:
             raise OSError("Storage unavailable")
-        handle = (Path(folder) / "printers.lock").open("a+b")
+        handle = (Path(folder) / name).open("a+b")
     except OSError as exc:
         raise StorageError from exc
     with handle:
@@ -688,6 +701,16 @@ def locked(folder, expected, deadline):
                     break
                 except (BlockingIOError, PermissionError):
                     time.sleep(min(0.025, remaining(deadline)))
+        except OSError as exc:
+            raise StorageError from exc
+        yield
+
+
+@contextmanager
+def locked(folder, expected, deadline):
+    # Lock a stable sibling: replacing printers.json changes its inode.
+    with file_lock(folder, "printers.lock", deadline):
+        try:
             current = load(folder)
         except (OSError, ValueError, RecursionError) as exc:
             raise StorageError from exc

@@ -25,7 +25,7 @@ Check the layer, elapsed time, time left and up to 30 minutes of temperature rea
 
 ![Current print and progress](https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-feature-02-status-en.png)
 
-Enlarge the preview or opt into a five-second refresh. The preview stops when the page is hidden or the job changes.
+Enlarge the preview or opt into a five-second refresh. The preview stops when the page is hidden or the panel detects a job change. It checks the job ID when available. Without one, it stops if elapsed time allows a restart. Reused IDs can hide a restart.
 
 ## Check the filament
 

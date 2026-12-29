@@ -58,9 +58,9 @@ Credentials are stored in the plugin's private storage file with owner-only file
 
 ## Camera
 
-Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. Enable **Refresh snapshots while visible** for a new frame after each successful dashboard refresh. Hiding the page or changing the job turns it off. The camera client rejects redirects, ignores proxies and printer-supplied URLs and sends no credentials. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
+Choose **Get camera frame** to fetch one JPEG from the selected printer at `http://<private-ip>:8080/?action=stream`. Enable **Refresh snapshots while visible** for a new frame after each successful dashboard refresh. Hiding the page or detecting a job change turns it off. The camera client rejects redirects, ignores proxies and printer-supplied URLs and sends no credentials. It stops after one frame, at 1 MiB, or after the read deadline. Camera availability varies by model and firmware.
 
-On stock firmware, choose **Faster preview (every 5 seconds)** to shorten the 15-second interval. Open **Enlarge camera preview** and press Escape to return. The page checks the printer again after each image. A manual preview keeps its timestamp across status updates and expires after 30 seconds. A change of job, a failed read or hiding the panel stops automatic updates. While printing or paused, the check needs the file name and elapsed time.
+On stock firmware, choose **Faster preview (every 5 seconds)** to shorten the 15-second interval. Open **Enlarge camera preview** and press Escape to return. The page checks the printer again after each image. A manual preview keeps its timestamp across status updates and expires after 30 seconds. A failed read stops automatic updates. The panel stops if the reported job ID changes or disappears. Without an ID, it stops if elapsed time allows a restart. Firmware that reuses IDs can hide a restart. While printing or paused, the check needs the file name and elapsed time.
 
 ## Printer commands
 

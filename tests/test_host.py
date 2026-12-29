@@ -100,6 +100,52 @@ class HostTests(unittest.TestCase):
         other.on_unload()
         self.assertNotIn("flashforgecontrol", registry.entries)
 
+    def test_two_confirmations_serialize_final_read_and_cancel(self):
+        self.send(id=2, type="commands", printer=self.pid, enabled=True)
+        pages = [self.page, self.second_page()]
+        live = dict(self.job, jobID=7)
+        with patch.object(plugin.core, "detail", return_value=live):
+            tokens = [self.send(page, id=3, type="prepare_command", action="cancel",
+                                printer=self.pid)["result"]["token"] for page in pages]
+        self.assertNotEqual(*tokens)
+        barrier = threading.Barrier(2, timeout=.3)
+        reads, sent = [], []
+
+        def detail(*args, **kwargs):
+            snapshot = live.copy()
+            reads.append(snapshot["jobID"])
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass  # With serialized reads the first window must proceed alone.
+            return snapshot
+
+        def control(printer, action, **kwargs):
+            sent.append((action, live["jobID"]))
+            live["jobID"] = 8
+
+        with patch.object(plugin.core, "detail", side_effect=detail), patch.object(plugin.core, "control", side_effect=control):
+            for page, token in zip(pages, tokens):
+                page.on_message({"id": 4, "type": "confirm_command", "printer": self.pid, "token": token})
+            for page in pages:
+                self.assertTrue(page.busy.acquire(timeout=2))
+                page.busy.release()
+        self.assertEqual(reads, [7, 8])
+        self.assertEqual(sent, [("cancel", 7)])
+        self.assertCountEqual([page.messages[-1].get("error") for page in pages], [None, "commandError"])
+
+    def test_camera_run_is_opaque_and_stable_only_for_same_id(self):
+        def run(value):
+            with patch.object(plugin.core, "detail", return_value=dict(self.job, jobID=value)):
+                return self.send(id=len(self.page.messages) + 1, type="refresh", printer=self.pid)["result"]["run"]
+
+        self.assertEqual(run(7), run(7))
+        self.assertNotEqual(run(7), run(8))
+        self.assertNotEqual(run(7), run("7"))
+        self.assertRegex(run("SECRET-10.1.2.3"), r"^[0-9a-f]{64}$")
+        self.assertIsNone(run(None))
+        self.assertEqual(run(False), "")
+
     def test_external_removal_before_prepare(self):
         self.send(id=2, type="commands", printer=self.pid, enabled=True)
         self.send(self.second_page(), id=3, type="remove", printer=self.pid)

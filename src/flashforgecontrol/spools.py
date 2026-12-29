@@ -184,18 +184,23 @@ class Reader:
 
     _lock = threading.Lock()
     _publisher = None
+    _revision = None
     _users = 0
 
     def __init__(self, version):
         self._mesh = _mesh.Mesh(MESH_ID, "Flashforge Control", version)
         self._joined = self._closed = False
 
-    def publish(self, folder):
+    def publish(self, folder, observed=None):
         with self._lock:
             if self._closed:
                 return
             try:
-                printers = [{"name": p["name"]} for p in core.load(folder)["printers"]]
+                if self._joined and observed is not None and observed == Reader._revision:
+                    return
+                # An agent observation may predate another reader's publication.
+                current = core.load(folder)
+                printers = [{"name": p["name"]} for p in current["printers"]]
                 if Reader._publisher is None:
                     self._mesh.join(printers=printers)
                     try:
@@ -206,6 +211,7 @@ class Reader:
                     Reader._publisher = self._mesh
                 else:
                     Reader._publisher.update(printers=printers)
+                Reader._revision = current.get("revision")
                 if not self._joined:
                     Reader._users += 1
                     self._joined = True

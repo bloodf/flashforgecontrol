@@ -392,7 +392,7 @@ const editingId = ref("");
 const files = ref(null), fileFilter = ref(""), projectSlots = ref(null);
 const autoCamera = ref(false), fastCamera = ref(false), readingAt = ref(0), now = ref(Date.now()), cameraDialog = ref(null);
 const capturedAt = ref(0);
-let cameraGeneration = 0, frameExpiry;
+let cameraGeneration = 0, frameExpiry, sampleStarted;
 const filteredFiles = computed(() => (files.value || []).filter(f => f.name.toLocaleLowerCase().includes(fileFilter.value.toLocaleLowerCase())));
 function stopCamera() {
   cameraGeneration++;
@@ -406,8 +406,12 @@ function stopCamera() {
 function sameCameraJob(a, b) {
   const state = a?.status?.toLowerCase();
   if (!state || state !== b?.status?.toLowerCase() || a.file !== b.file || a.model !== b.model) return false;
+  if (a.run === "" || a.run !== b.run) return false;
   if (["idle", "standby", "completed", "complete", "finished"].includes(state)) return true;
+  const interval = (performance.now() - sampleStarted) / 1000;
   return ["printing", "paused"].includes(state) && !!a.file &&
+    (a === b || a.run != null ||
+      (interval >= 0 && interval + 1 < b.elapsed && b.elapsed <= a.elapsed + interval + 1)) &&
     Number.isFinite(a.elapsed) && Number.isFinite(b.elapsed) && b.elapsed >= a.elapsed &&
     (a.progress == null || (b.progress != null && b.progress >= a.progress));
 }
@@ -596,11 +600,12 @@ async function refresh(retry = false) {
     gen = generation;
   const ok = await execute(async () => {
     try {
-      const requestedAt = Date.now();
+      const requestedAt = Date.now(), started = performance.now();
       const result = await request("refresh", { printer, retry });
       if (gen !== generation || active.value !== printer) return;
       const previous = status.value;
       if (previous && !sameCameraJob(previous, result)) stopCamera();
+      sampleStarted = started;
       sample.value = result;
       if (!document.hidden) { readingAt.value = requestedAt; now.value = Date.now(); }
     } catch (e) {
@@ -671,7 +676,7 @@ async function camera(retry = true) {
   await execute(async () => {
     const result = await request("camera", { printer, retry: retry === true });
     if (gen !== generation || cameraGen !== cameraGeneration || active.value !== printer || document.hidden) return;
-    const requestedAt = Date.now();
+    const requestedAt = Date.now(), started = performance.now();
     let latest;
     try {
       latest = await request("refresh", { printer, retry: false });
@@ -682,9 +687,11 @@ async function camera(retry = true) {
       throw e;
     }
     if (gen !== generation || cameraGen !== cameraGeneration || active.value !== printer || document.hidden) return;
-    if (!sameCameraJob(job, latest)) { stopCamera(); sample.value = latest; readingAt.value = requestedAt; now.value = Date.now(); return; }
+    const unchanged = sameCameraJob(job, latest);
+    sampleStarted = started;
     sample.value = latest;
     readingAt.value = requestedAt; now.value = Date.now();
+    if (!unchanged) { stopCamera(); return; }
     if ((retry === true || autoCamera.value) && cameraReady.value) {
       capturedAt.value = requestedAt;
       frame.value = "data:image/jpeg;base64," + result.jpeg;
