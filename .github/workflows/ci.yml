@@ -31,9 +31,13 @@ jobs:
           path: .deps/spooler
       - name: Spooler under test
         run: git -C .deps/spooler log -1 --format='Spooler %H %s'
+      # OrcaSlicer runs plugins on its bundled Python 3.12, so 3.12 stays the default python3.
+      # The suite also runs on Python 3.15, the newest release.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.15'
+          python-version: |
+            3.15
+            3.12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
@@ -50,8 +54,10 @@ jobs:
           SPOOLER_SRC: ${{ github.workspace }}/.deps/spooler
         run: |
           test -x "$CHROME_PATH"
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
           python3 scripts/build.py
           python3 -m unittest discover -s tests -v
+          python3.15 -m unittest discover -s tests -v
 
       - name: Check release tag, manifests and changelog
         if: github.event_name == 'release'
