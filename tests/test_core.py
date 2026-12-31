@@ -209,6 +209,7 @@ class Tests(unittest.TestCase):
 import core, sys, time
 folder = sys.argv[1]
 data = core.load(folder)
+input()
 try:
     core.save(folder, data, deadline=time.monotonic() + .15)
 except core.StorageError:
@@ -227,7 +228,10 @@ except core.Conflict:
                 [sys.executable, "-B", "-c", child, folder],
                 cwd=ROOT / "src/flashforgecontrol", stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True,
             ) as process:
+                # The child tries to save only once the parent holds the lock.
                 with core.locked(folder, None, time.monotonic() + 1):
+                    process.stdin.write("\n")
+                    process.stdin.flush()
                     self.assertEqual(process.stdout.readline().strip(), "locked")
                 core.save(folder, data)
                 output = process.communicate("\n", timeout=12)[0].strip()
