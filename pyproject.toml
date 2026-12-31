@@ -1,6 +1,6 @@
 [project]
 name = "flashforgecontrol"
-version = "0.1.0"
+version = "0.1.1"
 description = "Flashforge LAN monitoring for OrcaSlicer"
 authors = [{name = "bloodf"}]
 license = "GPL-3.0-only"

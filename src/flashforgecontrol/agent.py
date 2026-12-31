@@ -327,12 +327,15 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 self._folder = None
             self._stock = spools.Reader(VERSION)
+            self._stock.publish(self._folder)
 
         def on_unload(self):
             with self._lock:
                 self._closed = True
                 self._detach()
                 self._callbacks.clear()
+                if self._stock:
+                    self._stock.close()
                 self._stock = None
 
         def _devices(self):
@@ -340,9 +343,11 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
             if folder is None:
                 return {}
             try:
-                return {
-                    device["id"]: device for device in core.load(folder)["printers"]
-                }
+                current = core.load(folder)
+                stock = self._stock
+                if stock is not None:
+                    stock.publish(folder, current.get("revision"))
+                return {device["id"]: device for device in current["printers"]}
             except _PROBE_ERRORS:
                 return {}
 
@@ -397,14 +402,11 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     fn = self._callbacks.get(name)
                     if fn is None:
                         return
-                    if trays is not None:
+                    if trays is not None and queue is not None:
                         view, pending = trays
-                        if queue is None:
-                            links = {sid: fid for sid, (_, _, fid) in pending[0].items()}
-                        else:
-                            names = [spools.name_key(d["name"]) for d in devices.values() if d["id"] != device["id"]]
-                            candidates = spools.current_presets(self._stock, device["name"], names, view, pending)
-                            links = _confirmed_ids(device, view, candidates) if candidates else {}
+                        names = [spools.name_key(d["name"]) for d in devices.values() if d["id"] != device["id"]]
+                        candidates = spools.current_presets(self._stock, device["name"], names, view, pending)
+                        links = _confirmed_ids(device, view, candidates) if candidates else {}
                         if links:
                             fn(args[0], _status(device, view, links))
                             return
@@ -563,7 +565,7 @@ if isinstance(getattr(_api, "PrinterAgentBase", None), type) and callable(
                     if not self._current(device, generation):
                         continue
                     status = _status(device, view)
-                    pending = self._links(device, view, generation)
+                    pending = self._links(device, view, generation) if self._callbacks.get("queue") else None
                 except _PROBE_ERRORS:
                     if connected is not False:
                         self._emit(

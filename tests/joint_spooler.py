@@ -4,8 +4,8 @@ Run by tests/test_spooler_joint.py in a child interpreter: Spooler's own test lo
 the network guard and HOME for the whole process. SPOOLER_SRC names a Spooler source tree (plugin/spooler/ and
 tests/plugin_loader.py), pinned in CI to the release in .github/workflows/ci.yml; without it, ../spooler. Spooler's
 producer (get_spools, publish_stock, publish_profiles) and its mesh run unchanged against a fake Spoolman on
-127.0.0.1 with synthetic spools. Flashforge Control must only read: no Spoolman request, no mesh entry or mailbox
-message and no file of its own.
+127.0.0.1 with synthetic spools. Flashforge Control must read stock without a Spoolman request, mailbox message
+or file of its own. Only the saved printer names are announced while loaded.
 """
 
 import http.server
@@ -338,11 +338,14 @@ class JointTests(unittest.TestCase):
         page = flashforgecontrol.FlashforgePage()
         printer = {"id": "1" * 32, "name": "Bench", "host": "192.0.2.1", "serial": "s", "code": "c"}
         for _ in range(2):
-            page.on_load()
-            page.config = {"printers": [printer], "active": printer["id"]}
+            with mock.patch.object(core, "load", return_value={"printers": [printer], "active": printer["id"]}):
+                page.on_load()
+            peer = sp._peer["mesh"].peer("flashforgecontrol", legacy=False)
+            self.assertEqual(peer.printers, [{"name": "Bench"}])
             shown = page._with_spools(printer, self.view)["spools"]
             self.assertEqual(shown["slots"][1], {"slot": 2, "spool": {"id": 7, "name": "Matte Red", "remaining": 640.0}})
             page.on_unload()
+            self.assertIsNone(sp._peer["mesh"].peer("flashforgecontrol", legacy=False))
             self.assertEqual(page._with_spools(printer, self.view)["spools"]["state"], "absent")
         self.assert_read_only()
 

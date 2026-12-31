@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -14,7 +15,7 @@ class AccessDenied(core.AuthenticationError):
     """The Moonraker endpoint does not allow unauthenticated reads."""
 
 
-def _get(printer, path, opener):
+def _get(printer, path, opener, deadline):
     host = core.address(printer["host"])
     port = printer["port"]
     req = urllib.request.Request(
@@ -23,7 +24,7 @@ def _get(printer, path, opener):
         method="GET",
     )
     try:
-        with opener.open(req, timeout=5) as response:
+        with core.response_for(req, opener, deadline) as response:
             raw = response.read(core.MAX_RESPONSE + 1)
         if len(raw) > core.MAX_RESPONSE:
             raise ValueError("Response too large")
@@ -32,6 +33,7 @@ def _get(printer, path, opener):
             raise TypeError("Invalid response")
         return result
     except urllib.error.HTTPError as exc:
+        exc.close()
         if exc.code in (401, 403):
             raise AccessDenied("Moonraker denied access") from None
         raise ConnectionError("Moonraker request failed") from None
@@ -49,11 +51,10 @@ def _get(printer, path, opener):
         raise ValueError("Invalid Moonraker response") from None
 
 
-def read(printer, opener=None):
-    opener = opener or urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), core.NoRedirect()
-    )
-    names = _get(printer, "/printer/objects/list", opener).get("objects")
+def read(printer, opener=None, *, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + core.OPERATION_SECONDS
+    names = _get(printer, "/printer/objects/list", opener, deadline).get("objects")
     if (
         not isinstance(names, list)
         or len(names) > 4096
@@ -83,7 +84,7 @@ def read(printer, opener=None):
         "toolhead=extruder" if n == "toolhead" else urllib.parse.quote(n, safe="")
         for n in objects
     )
-    status = _get(printer, path, opener).get("status")
+    status = _get(printer, path, opener, deadline).get("status")
     if not isinstance(status, dict) or not isinstance(status.get("print_stats"), dict):
         raise TypeError("Invalid status")
     # A lane advertised but absent from the query is not evidence of a loaded spool.
@@ -183,8 +184,8 @@ def report(status):
         obj = status.get(name)
         if isinstance(obj, dict):
             current, target = (
-                number(obj.get("temperature"), 1000),
-                number(obj.get("target"), 1000),
+                core.temperature(obj.get("temperature"), label),
+                core.temperature(obj.get("target"), label),
             )
             if current is not None or target is not None:
                 temps.append({"label": label, "current": current, "target": target})
